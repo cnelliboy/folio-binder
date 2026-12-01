@@ -252,7 +252,11 @@ function VirtualGrid(p: {
   const [box, setBox] = useState({ w: 280, h: 600, top: 0 });
   useEffect(() => {
     const el = ref.current!;
-    const ro = new ResizeObserver(() => setBox((b) => ({ ...b, w: el.clientWidth, h: el.clientHeight })));
+    const ro = new ResizeObserver(() => {
+      const cs = getComputedStyle(el);
+      const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      setBox((b) => ({ ...b, w: el.clientWidth - padX, h: el.clientHeight }));
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

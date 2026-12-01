@@ -1,6 +1,6 @@
-// Live market prices.
-// Primary: pokemontcg.io (TCGplayer USD + Cardmarket EUR), batched by card id.
-// Backup:  TCGdex (same two marketplaces), used when the primary fails or has no record.
+// Live market prices (TCGplayer USD + Cardmarket EUR).
+// Main source: TCGdex — free, no key. If the collector adds a pokemontcg.io key (that API
+// needs one since the Scrydex acquisition), it is tried first in batches and TCGdex fills gaps.
 // Everything is cached in memory and in localStorage for 12 hours.
 import { useSyncExternalStore } from "react";
 import { tcgdexIds, type Card, type CardDetails } from "./db";
@@ -318,7 +318,7 @@ async function fetchBatch(ids: string[]) {
   inflight++;
   setStatus({ state: "loading" });
   let missing = ids;
-  if (Date.now() > primaryDownUntil) {
+  if (getApiKey() && Date.now() > primaryDownUntil) {
     try {
       const got = await fetchPrimary(ids);
       for (const info of got) {
@@ -403,9 +403,9 @@ async function fetchBackup(ids: string[]) {
       }
     }
   };
-  await Promise.all([worker(), worker(), worker(), worker()]);
+  await Promise.all(Array.from({ length: 6 }, worker));
   if (failed && !ok && status.state !== "live") status = { state: "offline", detail: "Price services unreachable" };
-  else if (ok && status.state !== "live") status = { state: "backup", detail: "TCGdex" };
+  else if (ok && status.state !== "live") status = { state: "live", detail: "TCGdex" };
 }
 
 function markNone(id: string) {

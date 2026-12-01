@@ -1,5 +1,6 @@
 // Binders: multiple binders, saved in this browser, with undo/redo for card moves.
 import { useCallback, useEffect, useMemo, useReducer } from "react";
+import type { Hardware } from "./safety";
 
 export type Slot = { id: string; v?: string } | null;
 export type PageStyle = "sage" | "black" | "clear";
@@ -14,6 +15,8 @@ export type Binder = {
   coverArt?: string;
   pageStyle: PageStyle;
   size: 4 | 9 | 12;
+  /** the physical binder this plan lives in (for the safety check) */
+  hardware?: Hardware;
   pages: Slot[][];
   customCards: CustomCard[];
   created: number;

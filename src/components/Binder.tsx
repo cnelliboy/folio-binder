@@ -19,6 +19,8 @@ import { hoverCard, suppressHover, unhoverCard } from "../lib/hover";
 import { isNetBlocked } from "../lib/net";
 import { fmtUsd, usePriceVersion, valueOf } from "../lib/prices";
 import { playFlip, playLand, playPull } from "../lib/sound";
+import type { PocketRisk } from "../lib/safety";
+import { REASON_TEXT } from "../lib/safety";
 import type { Binder, Slot } from "../lib/store";
 import { CardImage } from "./CardImage";
 import { CoverFace } from "./Cover";
@@ -27,7 +29,15 @@ import { CARD_MIME } from "./Library";
 
 export const POCKET_MIME = "application/x-folio-pocket";
 export type Spot = { page: number; slot: number };
-export type BookApi = { flipTo: (spread: number) => void; next: () => void; prev: () => void; busy: () => boolean };
+export type BookApi = {
+  flipTo: (spread: number) => void;
+  next: () => void;
+  prev: () => void;
+  busy: () => boolean;
+  spread: () => number;
+  stage: () => HTMLElement | null;
+};
+export type Lens = "none" | "value" | "risk";
 
 type Ctx = {
   binder: Binder;
@@ -43,6 +53,8 @@ type Ctx = {
   onDetails: (card: Card, at: Spot) => void;
   onPocketDrag: (from: Spot | null) => void;
   onHint: (msg: string) => void;
+  lens: Lens;
+  risk: PocketRisk[][];
 };
 const BookCtx = createContext<Ctx>(null!);
 
@@ -248,6 +260,8 @@ export function BinderBook(props: Props) {
       next: () => flipTo(spreadRef.current + 1),
       prev: () => flipTo(spreadRef.current - 1),
       busy: () => !!flipRef.current,
+      spread: () => spreadRef.current,
+      stage: () => stageRef.current,
     }),
     [flipTo],
   );
@@ -384,10 +398,10 @@ export function BinderBook(props: Props) {
   const leavesLeft = Math.max(0, spread);
   const leavesRight = Math.max(0, lastSpread - spread);
 
-  const { resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint } = props;
+  const { resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint, lens, risk } = props;
   const ctx = useMemo<Ctx>(
-    () => ({ binder, resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint }),
-    [binder, resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint],
+    () => ({ binder, resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint, lens, risk }),
+    [binder, resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint, lens, risk],
   );
   const style = {
     width: bookW,
@@ -407,7 +421,7 @@ export function BinderBook(props: Props) {
         <div className="book-tilt">
         <div
           ref={bookRef}
-          className={`book pages-${binder.pageStyle} pockets-${binder.size} ${closed ? "closed" : ""} ${flip ? "flipping" : ""} ${
+          className={`book pages-${binder.pageStyle} pockets-${binder.size} lens-${props.lens} ${closed ? "closed" : ""} ${flip ? "flipping" : ""} ${
             props.dragging ? "card-dragging" : ""
           } ${props.preview ? "preview" : ""}`}
           style={style}
@@ -530,13 +544,14 @@ function Paper({ index, side, interactive }: { index: number; side: "left" | "ri
   const { cols } = gridFor(ctx.binder.size);
   let total = 0;
   let filled = 0;
-  for (const s of page) {
-    if (!s) continue;
+  const usd = page.map((s) => {
+    if (!s) return 0;
     filled++;
     const c = ctx.resolve(s.id);
-    const v = c ? valueOf(c, s.v) : {};
-    total += v.usd ?? 0;
-  }
+    const v = c ? (valueOf(c, s.v).usd ?? 0) : 0;
+    total += v;
+    return v;
+  });
   return (
     <div className={`paper ${side}`}>
       <span className="holes" aria-hidden="true">
@@ -546,7 +561,7 @@ function Paper({ index, side, interactive }: { index: number; side: "left" | "ri
       </span>
       <div className="pocket-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {page.map((slot, i) => (
-          <Pocket key={i} page={index} index={i} slot={slot} interactive={interactive} />
+          <Pocket key={i} page={index} index={i} slot={slot} interactive={interactive} usd={usd[i]} />
         ))}
       </div>
       <div className="page-foot">
@@ -557,13 +572,30 @@ function Paper({ index, side, interactive }: { index: number; side: "left" | "ri
   );
 }
 
-const Pocket = memo(function Pocket({ page, index, slot, interactive }: { page: number; index: number; slot: Slot; interactive: boolean }) {
+const heat = (usd: number) => (usd >= 100 ? 3 : usd >= 20 ? 2 : usd >= 3 ? 1 : 0);
+const money = (n: number) => (n >= 1000 ? `$${(n / 1000).toFixed(1)}k` : n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
+
+const Pocket = memo(function Pocket({
+  page,
+  index,
+  slot,
+  interactive,
+  usd,
+}: {
+  page: number;
+  index: number;
+  slot: Slot;
+  interactive: boolean;
+  usd: number;
+}) {
   const ctx = useContext(BookCtx);
   const card = slot ? ctx.resolve(slot.id) : undefined;
   const [over, setOver] = useState(false);
   const cardRef = useRef<HTMLSpanElement>(null);
   const at = { page, slot: index };
   const picked = ctx.moving?.page === page && ctx.moving.slot === index;
+  const risk = ctx.risk[page]?.[index];
+  const danger = !!card && !!risk && risk.level >= 2 && usd >= 5;
   const fresh = ctx.lastPlaced && ctx.lastPlaced.page === page && ctx.lastPlaced.slot === index && Date.now() - ctx.lastPlaced.t < 900;
   const accepts = (e: DragEvent) => e.dataTransfer.types.includes(CARD_MIME) || e.dataTransfer.types.includes(POCKET_MIME);
 
@@ -615,7 +647,7 @@ const Pocket = memo(function Pocket({ page, index, slot, interactive }: { page: 
     <div
       className={`pocket ${card ? "filled" : ""} ${over ? "drag-over" : ""} ${picked ? "picked" : ""} ${
         !card && (ctx.selected || ctx.moving) && live ? "ready" : ""
-      }`}
+      } heat-${card ? heat(usd) : 0} risk-${risk?.level ?? 0} ${danger ? "at-risk" : ""}`}
       {...dropProps}
     >
       <button
@@ -673,6 +705,12 @@ const Pocket = memo(function Pocket({ page, index, slot, interactive }: { page: 
         )}
       </button>
       <span className="sleeve" aria-hidden="true" />
+      {ctx.lens === "value" && card && usd > 0 && <span className="sticker">{money(usd)}</span>}
+      {ctx.lens === "risk" && risk && risk.level > 0 && (
+        <span className={`risk-mark ${danger ? "hot" : ""}`} title={risk.reasons.map((r) => REASON_TEXT[r]).join(". ")}>
+          {danger ? `${money(usd)} at risk` : ""}
+        </span>
+      )}
       {card && live && (
         <>
           <button className="pocket-x" aria-label={`Take ${card.name} out`} onClick={() => ctx.onRemove(at)}>

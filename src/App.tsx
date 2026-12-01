@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
-import { BinderBook, gridFor, POCKET_MIME, type BookApi, type Spot } from "./components/Binder";
+import { BinderBook, gridFor, POCKET_MIME, type BookApi, type Lens, type Spot } from "./components/Binder";
 import { DetailsDrawer } from "./components/Details";
 import { Diagnostics } from "./components/Diagnostics";
+import { FlipVideo } from "./components/FlipVideo";
 import { HoverCard } from "./components/HoverCard";
 import { Icon } from "./components/Icon";
 import { Library } from "./components/Library";
@@ -13,6 +14,7 @@ import { popularCards } from "./lib/popular";
 import { clearPriceCache, fmtUsd, getApiKey, requestPrices, retryOffline, setApiKey, useApiStatus, usePriceVersion } from "./lib/prices";
 import { isMuted, playPull, playSlide, setMuted } from "./lib/sound";
 import { blankPages, newBinder, reflow, shrinkImage, uid, useBinders, type Binder, type Slot } from "./lib/store";
+import { makeSafer, safetyReport } from "./lib/safety";
 import { binderValue } from "./lib/value";
 
 /** A callback whose identity never changes but always runs the latest code (keeps memoized children from re-rendering). */
@@ -74,6 +76,9 @@ function Studio({ db }: { db: Db }) {
   const [toast, setToast] = useState("");
   const [menu, setMenu] = useState<"" | "binders" | "settings">("");
   const [diag, setDiag] = useState(false);
+  const [lens, setLens] = useState<Lens>("none");
+  const [flipVideo, setFlipVideo] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [muted, setMutedState] = useState(isMuted());
   const [libraryDrop, setLibraryDrop] = useState(false);
   const book = useRef<BookApi>(null);
@@ -120,6 +125,7 @@ function Studio({ db }: { db: Db }) {
   );
 
   const value = binderValue(binder, resolve);
+  const safety = safetyReport(binder, resolve);
   const inBinder = useMemo(() => {
     const m = new Map<string, number>();
     for (const page of binder.pages) for (const s of page) if (s) m.set(s.id, (m.get(s.id) ?? 0) + 1);
@@ -368,7 +374,7 @@ function Studio({ db }: { db: Db }) {
           : "Prices offline";
 
   return (
-    <div className={`app ${preview ? "preview-mode" : ""}`} style={{ "--binder-color": binder.color } as CSSProperties}>
+    <div className={`app ${preview ? "preview-mode" : ""} ${recording ? "recording" : ""}`} style={{ "--binder-color": binder.color } as CSSProperties}>
       <header className="app-header">
         <a href="#" className="brand" aria-label="folio home" onClick={(e) => e.preventDefault()}>
           <span className="brand-icon">
@@ -495,42 +501,6 @@ function Studio({ db }: { db: Db }) {
         </div>
       )}
 
-      <div className="workspace-heading">
-        <div>
-          <div className="breadcrumb">
-            <Icon name="book" size={14} />
-            <span>My binders</span>
-            <Icon name="chevron" size={12} />
-            <span>Binder studio</span>
-          </div>
-          <h1>
-            {binder.title || "Untitled binder"} <span className="private-badge">Personal binder</span>
-          </h1>
-          <p>{binder.description || "Pick your cards. Make a little room for them."}</p>
-        </div>
-        <div className="heading-actions">
-          <button className="value-stat" onClick={() => setTab("Value")} title="See the value breakdown">
-            <span className="label">Binder value</span>
-            <strong>{fmtUsd(value.total)}</strong>
-            <small>
-              {value.cards} cards
-              {value.loading > 0 ? ` · ${value.loading} pricing…` : value.priced < value.cards ? ` · ${value.priced} priced` : ""}
-            </small>
-          </button>
-          <button
-            className={`button ${preview ? "active" : ""}`}
-            onClick={() => {
-              setPreview(!preview);
-              setSelected(null);
-              setMoving(null);
-            }}
-          >
-            <Icon name="eye" size={16} />
-            {preview ? "Back to editing" : "Preview"}
-          </button>
-        </div>
-      </div>
-
       <main className="studio">
         {!preview && (
           <div className={`library-drop ${libraryDrop ? "hot" : ""} ${dragging === "pocket" ? "armed" : ""}`} {...libDropProps}>
@@ -559,30 +529,75 @@ function Studio({ db }: { db: Db }) {
         )}
 
         <section className="binder-workspace" aria-label="Binder">
+          <div className="mat-head">
+            <div className="mat-title">
+              <h1>{binder.title || "Untitled binder"}</h1>
+              <p>
+                {binder.description || "A binder in progress."} <span className="mat-meta">· {cols}×{rows} pockets, {binder.pages.length} pages</span>
+              </p>
+            </div>
+            <button className="value-sticker" onClick={() => setTab("Value")} title="See the value breakdown">
+              <strong>{value.cards > 0 && value.priced === 0 ? "$ —" : fmtUsd(value.total)}</strong>
+              <small>
+                {value.cards} cards
+                {value.loading > 0
+                  ? ` · ${value.loading} pricing…`
+                  : value.offline > 0 && value.priced === 0
+                    ? " · prices offline"
+                    : value.priced < value.cards
+                      ? ` · ${value.priced} priced`
+                      : ""}
+              </small>
+            </button>
+          </div>
           <div className="canvas-toolbar">
-            <div className="segmented">
-              <button className={spread >= 0 ? "active" : ""} onClick={() => spread < 0 && book.current?.flipTo(0)}>
-                <Icon name="grid" size={14} />
-                Inside pages
+            <div className="tabs-mini" role="group" aria-label="View">
+              <button className={spread >= 0 ? "on" : ""} onClick={() => spread < 0 && book.current?.flipTo(0)}>
+                Pages
               </button>
-              <button className={spread < 0 ? "active" : ""} onClick={() => book.current?.flipTo(-1)}>
-                <Icon name="book" size={14} />
+              <button className={spread < 0 ? "on" : ""} onClick={() => book.current?.flipTo(-1)}>
                 Cover
               </button>
             </div>
-            <span className="canvas-caption">
-              {cols}×{rows} pocket pages · {binder.pages.length} pages
-            </span>
+            <div className="tabs-mini" role="group" aria-label="Lens">
+              <span className="tabs-label">Lens</span>
+              {(
+                [
+                  ["none", "Off"],
+                  ["value", "Value"],
+                  ["risk", "Risk"],
+                ] as const
+              ).map(([k, l]) => (
+                <button key={k} className={lens === k ? "on" : ""} aria-pressed={lens === k} onClick={() => setLens(k)}>
+                  {l}
+                  {k === "risk" && safety.atRisk.some((a) => a.usd >= 5 && a.risk.level >= 2) && <i className="alert-dot" />}
+                </button>
+              ))}
+            </div>
+            <span className="tool-spacer" />
+            <button className="tool-button" onClick={() => setFlipVideo(true)} title="Film a flip-through of this binder">
+              <span className="rec-dot" /> Flip video
+            </button>
             {!preview && (
-              <div className="tool-group">
+              <>
                 <button className="icon-button" title="Undo (⌘Z)" aria-label="Undo" disabled={!bs.canUndo} onClick={bs.undo}>
                   <Icon name="undo" size={16} />
                 </button>
                 <button className="icon-button" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!bs.canRedo} onClick={bs.redo}>
                   <Icon name="redo" size={16} />
                 </button>
-              </div>
+              </>
             )}
+            <button
+              className={`tool-button ${preview ? "on" : ""}`}
+              onClick={() => {
+                setPreview(!preview);
+                setSelected(null);
+                setMoving(null);
+              }}
+            >
+              <Icon name="eye" size={15} /> {preview ? "Edit" : "Preview"}
+            </button>
           </div>
 
           <div className="canvas">
@@ -603,6 +618,8 @@ function Studio({ db }: { db: Db }) {
               onDetails={onPocketDetails}
               onPocketDrag={onPocketDrag}
               onHint={notify}
+              lens={lens}
+              risk={safety.pocketRisk}
             />
           </div>
 
@@ -683,6 +700,15 @@ function Studio({ db }: { db: Db }) {
           <Sidebar
             binder={binder}
             value={value}
+            safety={safety}
+            onShowRisk={() => setLens("risk")}
+            onMakeSafer={() => {
+              const res = makeSafer(binder, resolve);
+              if (!res) return notify("Nothing to move: every safer pocket already holds a more valuable card. Add a page to make room.");
+              bs.setPages(res.pages);
+              setLens("risk");
+              notify(`Moved ${res.moved} card${res.moved === 1 ? "" : "s"} (${fmtUsd(res.movedValue)}) into safer pockets. Undo with ⌘Z.`);
+            }}
             tab={tab}
             setTab={setTab}
             onPatch={bs.patch}
@@ -751,6 +777,43 @@ function Studio({ db }: { db: Db }) {
       )}
       {menu && <div className="menu-scrim" onClick={() => setMenu("")} />}
       {diag && <Diagnostics onClose={() => setDiag(false)} />}
+      {flipVideo && (
+        <FlipVideo
+          title={binder.title}
+          spreads={lastSpread + 1}
+          stage={() => book.current?.stage() ?? null}
+          onRecording={(on) => {
+            setRecording(on);
+            if (on) {
+              setSelected(null);
+              setMoving(null);
+              unhoverCard();
+            }
+          }}
+          prepare={(cover) => setSpread(cover ? -1 : 0)}
+          run={async ({ cover, spreads, pace }) => {
+            const api = book.current;
+            if (!api) return;
+            const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+            const settle = async () => {
+              await wait(60);
+              while (api.busy()) await wait(40);
+            };
+            await wait(900 * pace);
+            if (cover) {
+              api.flipTo(0);
+              await settle();
+              await wait(1100 * pace);
+            }
+            for (let s = 1; s < Math.min(spreads, lastSpread + 1); s++) {
+              api.next();
+              await settle();
+              await wait(1000 * pace);
+            }
+          }}
+          onClose={() => setFlipVideo(false)}
+        />
+      )}
     </div>
   );
 }
@@ -765,8 +828,8 @@ function Settings({ onClose, notify, onCheck }: { onClose: () => void; notify: (
         <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="Paste a free key for higher limits" spellCheck={false} />
       </label>
       <p className="field-hint">
-        Without a key you get about 1,000 price lookups a day. A free key from dev.pokemontcg.io raises that to 20,000. If pokemontcg.io is
-        unreachable, folio switches to TCGdex on its own.
+        Prices come from TCGdex, which needs no key. If you have a pokemontcg.io key, folio uses it first and fills any gaps from
+        TCGdex.
       </p>
       <div className="settings-actions">
         <button

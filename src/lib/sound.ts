@@ -2,6 +2,29 @@
 // No audio files; everything is shaped noise through Web Audio.
 let ctx: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
+/** extra output that a video recording can listen to */
+let tap: MediaStreamAudioDestinationNode | null = null;
+const out = (a: AudioContext): AudioNode => {
+  if (!tap) return a.destination;
+  // send to the speakers and to the recording
+  const g = a.createGain();
+  g.connect(a.destination);
+  g.connect(tap);
+  return g;
+};
+/** Start mirroring sound effects into a stream (for flip videos). Works even when muted. */
+export function soundStream(): MediaStream | null {
+  const wasMuted = muted;
+  muted = false;
+  const a = audio();
+  muted = wasMuted;
+  if (!a) return null;
+  if (!tap) tap = a.createMediaStreamDestination();
+  return tap.stream;
+}
+export function stopSoundStream() {
+  tap = null;
+}
 let muted = (() => {
   try {
     return localStorage.getItem("folio.muted") === "1";
@@ -21,7 +44,7 @@ export function setMuted(m: boolean) {
 }
 
 function audio() {
-  if (muted) return null;
+  if (muted && !tap) return null;
   try {
     if (!ctx) {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -59,7 +82,7 @@ function burst(opts: { dur: number; from: number; to: number; q: number; gain: n
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(opts.gain, t0 + opts.dur * 0.18);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + opts.dur);
-  src.connect(f).connect(g).connect(a.destination);
+  src.connect(f).connect(g).connect(out(a));
   src.start(t0, Math.random() * 0.5, opts.dur + 0.05);
 }
 
@@ -82,7 +105,7 @@ export function playLand() {
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
-  o.connect(g).connect(a.destination);
+  o.connect(g).connect(out(a));
   o.start(t0);
   o.stop(t0 + 0.2);
   burst({ dur: 0.09, from: 1800, to: 900, q: 1.2, gain: 0.12 });
