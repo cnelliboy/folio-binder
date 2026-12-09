@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
-import { BinderBook, gridFor, POCKET_MIME, type BookApi, type Lens, type Spot } from "./components/Binder";
+import { BinderBook, POCKET_MIME, type BookApi, type Lens, type Spot } from "./components/Binder";
 import { DetailsDrawer } from "./components/Details";
 import { Diagnostics } from "./components/Diagnostics";
 import { FlipVideo } from "./components/FlipVideo";
@@ -14,7 +14,6 @@ import { popularCards } from "./lib/popular";
 import { clearPriceCache, fmtUsd, getApiKey, requestPrices, retryOffline, setApiKey, useApiStatus, usePriceVersion } from "./lib/prices";
 import { isMuted, playPull, playSlide, setMuted } from "./lib/sound";
 import { blankPages, newBinder, reflow, shrinkImage, uid, useBinders, type Binder, type Slot } from "./lib/store";
-import { makeSafer, safetyReport } from "./lib/safety";
 import { binderValue } from "./lib/value";
 
 /** A callback whose identity never changes but always runs the latest code (keeps memoized children from re-rendering). */
@@ -125,7 +124,6 @@ function Studio({ db }: { db: Db }) {
   );
 
   const value = binderValue(binder, resolve);
-  const safety = safetyReport(binder, resolve);
   const inBinder = useMemo(() => {
     const m = new Map<string, number>();
     for (const page of binder.pages) for (const s of page) if (s) m.set(s.id, (m.get(s.id) ?? 0) + 1);
@@ -361,7 +359,6 @@ function Studio({ db }: { db: Db }) {
 
   const selectedCard = selected ? resolve(selected) : undefined;
   const movingCard = moving ? resolve(binder.pages[moving.page]?.[moving.slot]?.id ?? "") : undefined;
-  const { cols, rows } = gridFor(binder.size);
   const statusLabel =
     netBlocked
       ? "Offline"
@@ -376,16 +373,11 @@ function Studio({ db }: { db: Db }) {
   return (
     <div className={`app ${preview ? "preview-mode" : ""} ${recording ? "recording" : ""}`} style={{ "--binder-color": binder.color } as CSSProperties}>
       <header className="app-header">
-        <a href="#" className="brand" aria-label="folio home" onClick={(e) => e.preventDefault()}>
-          <span className="brand-icon">
-            <Icon name="book" size={22} />
-          </span>
-          folio<span className="brand-period">.</span>
-        </a>
-        <span className="header-divider" />
+        <span className="brand" aria-label="folio">
+          folio
+        </span>
         <div className="menu-wrap">
           <button className="binder-switch" onClick={() => setMenu(menu === "binders" ? "" : "binders")} aria-expanded={menu === "binders"}>
-            <span className="dot" style={{ background: binder.color }} />
             {binder.title || "Untitled binder"}
             <Icon name="chevron" size={13} className="rot90" />
           </button>
@@ -406,9 +398,7 @@ function Studio({ db }: { db: Db }) {
                   >
                     <span className="dot" style={{ background: b.color }} />
                     <span className="mi-name">{b.title || "Untitled binder"}</span>
-                    <span className="mi-meta">
-                      {v.cards} cards{v.total ? ` · ${fmtUsd(v.total, true)}` : ""}
-                    </span>
+                    <span className="mi-meta">{v.total ? fmtUsd(v.total, true) : `${v.cards} cards`}</span>
                   </button>
                 );
               })}
@@ -418,8 +408,8 @@ function Studio({ db }: { db: Db }) {
                 onClick={() => {
                   bs.add(newBinder(bs.binders.length + 1));
                   setMenu("");
-                  setTab("Details");
-                  notify("New binder ready. Give it a name in Details.");
+                  setTab("Info");
+                  notify("New binder ready. Name it in Info.");
                 }}
               >
                 <Icon name="plus" size={15} /> New binder
@@ -431,16 +421,12 @@ function Studio({ db }: { db: Db }) {
                   setMenu("");
                 }}
               >
-                <Icon name="copy" size={15} /> Duplicate this binder
+                <Icon name="copy" size={15} /> Duplicate
               </button>
             </div>
           )}
         </div>
         <div className="header-right">
-          <button className={`api-pill ${netBlocked ? "offline" : api.state}`} title={`${api.detail ?? ""} · click to check the connection`} onClick={() => setDiag(true)}>
-            <span className="pulse" />
-            {statusLabel}
-          </button>
           <button
             className="icon-button"
             aria-label={muted ? "Turn sounds on" : "Turn sounds off"}
@@ -450,14 +436,16 @@ function Studio({ db }: { db: Db }) {
               setMutedState(!muted);
             }}
           >
-            <Icon name={muted ? "mute" : "sound"} size={16} />
+            <Icon name={muted ? "mute" : "sound"} size={18} />
           </button>
           <div className="menu-wrap">
             <button className="icon-button" aria-label="Settings" onClick={() => setMenu(menu === "settings" ? "" : "settings")}>
-              <Icon name="settings" size={16} />
+              <Icon name="settings" size={18} />
             </button>
             {menu === "settings" && (
               <Settings
+                status={statusLabel}
+                state={netBlocked ? "offline" : api.state}
                 onClose={() => setMenu("")}
                 notify={notify}
                 onCheck={() => {
@@ -466,14 +454,6 @@ function Studio({ db }: { db: Db }) {
                 }}
               />
             )}
-          </div>
-          <div className="avatar" title={binder.owner || "Collector"}>
-            {(binder.owner || "Collector")
-              .split(/\s+/)
-              .map((w) => w[0])
-              .join("")
-              .slice(0, 2)
-              .toUpperCase()}
           </div>
         </div>
       </header>
@@ -530,16 +510,11 @@ function Studio({ db }: { db: Db }) {
 
         <section className="binder-workspace" aria-label="Binder">
           <div className="mat-head">
-            <div className="mat-title">
-              <h1>{binder.title || "Untitled binder"}</h1>
-              <p>
-                {binder.description || "A binder in progress."} <span className="mat-meta">· {cols}×{rows} pockets, {binder.pages.length} pages</span>
-              </p>
-            </div>
-            <button className="value-sticker" onClick={() => setTab("Value")} title="See the value breakdown">
-              <strong>{value.cards > 0 && value.priced === 0 ? "$ —" : fmtUsd(value.total)}</strong>
-              <small>
-                {value.cards} cards
+            <div className="hero" aria-live="polite">
+              <span className="hero-label">Binder value</span>
+              <strong className="hero-value">{value.cards > 0 && value.priced === 0 ? "$ —" : fmtUsd(value.total)}</strong>
+              <span className="hero-sub">
+                {value.cards} card{value.cards === 1 ? "" : "s"} · {binder.pages.length} pages
                 {value.loading > 0
                   ? ` · ${value.loading} pricing…`
                   : value.offline > 0 && value.priced === 0
@@ -547,11 +522,11 @@ function Studio({ db }: { db: Db }) {
                     : value.priced < value.cards
                       ? ` · ${value.priced} priced`
                       : ""}
-              </small>
-            </button>
+              </span>
+            </div>
           </div>
           <div className="canvas-toolbar">
-            <div className="tabs-mini" role="group" aria-label="View">
+            <div className="seg" role="group" aria-label="View">
               <button className={spread >= 0 ? "on" : ""} onClick={() => spread < 0 && book.current?.flipTo(0)}>
                 Pages
               </button>
@@ -559,44 +534,41 @@ function Studio({ db }: { db: Db }) {
                 Cover
               </button>
             </div>
-            <div className="tabs-mini" role="group" aria-label="Lens">
-              <span className="tabs-label">Lens</span>
-              {(
-                [
-                  ["none", "Off"],
-                  ["value", "Value"],
-                  ["risk", "Risk"],
-                ] as const
-              ).map(([k, l]) => (
-                <button key={k} className={lens === k ? "on" : ""} aria-pressed={lens === k} onClick={() => setLens(k)}>
-                  {l}
-                  {k === "risk" && safety.atRisk.some((a) => a.usd >= 5 && a.risk.level >= 2) && <i className="alert-dot" />}
-                </button>
-              ))}
-            </div>
             <span className="tool-spacer" />
-            <button className="tool-button" onClick={() => setFlipVideo(true)} title="Film a flip-through of this binder">
-              <span className="rec-dot" /> Flip video
+            <button
+              className={`icon-button ${lens === "value" ? "on" : ""}`}
+              aria-pressed={lens === "value"}
+              aria-label="Prices on cards"
+              title="Show prices on cards"
+              onClick={() => setLens(lens === "value" ? "none" : "value")}
+            >
+              <Icon name="tag" size={17} />
             </button>
             {!preview && (
               <>
                 <button className="icon-button" title="Undo (⌘Z)" aria-label="Undo" disabled={!bs.canUndo} onClick={bs.undo}>
-                  <Icon name="undo" size={16} />
+                  <Icon name="undo" size={17} />
                 </button>
                 <button className="icon-button" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!bs.canRedo} onClick={bs.redo}>
-                  <Icon name="redo" size={16} />
+                  <Icon name="redo" size={17} />
                 </button>
               </>
             )}
+            <button className="icon-button" aria-label="Flip video" title="Record a flip-through video" onClick={() => setFlipVideo(true)}>
+              <Icon name="video" size={18} />
+            </button>
             <button
-              className={`tool-button ${preview ? "on" : ""}`}
+              className={`icon-button ${preview ? "on" : ""}`}
+              aria-pressed={preview}
+              aria-label={preview ? "Edit" : "Preview"}
+              title={preview ? "Back to editing" : "Preview, hands off"}
               onClick={() => {
                 setPreview(!preview);
                 setSelected(null);
                 setMoving(null);
               }}
             >
-              <Icon name="eye" size={15} /> {preview ? "Edit" : "Preview"}
+              <Icon name="eye" size={17} />
             </button>
           </div>
 
@@ -619,7 +591,6 @@ function Studio({ db }: { db: Db }) {
               onPocketDrag={onPocketDrag}
               onHint={notify}
               lens={lens}
-              risk={safety.pocketRisk}
             />
           </div>
 
@@ -664,51 +635,31 @@ function Studio({ db }: { db: Db }) {
             )}
           </div>
 
-          {!preview && (
-            <div className={`canvas-tip ${selectedCard || movingCard ? "has-selection" : ""}`}>
-              <Icon name={selectedCard || movingCard ? "hand" : "drag"} size={16} />
+          {!preview && (selectedCard || movingCard) && (
+            <div className="canvas-tip">
+              <Icon name="hand" size={16} />
               <span>
                 {selectedCard
-                  ? `${selectedCard.name} is in your hand. Click any pocket to slide it in.`
-                  : movingCard
-                    ? `Moving ${movingCard.name}. Click another pocket to swap, or drag it to the library to take it out.`
-                    : "Drag cards into pockets. Grab a page edge to turn it, or use ← →. Hover any card for its value."}
+                  ? `Tap a pocket to place ${selectedCard.name}.`
+                  : `Moving ${movingCard!.name}. Tap another pocket to swap.`}
               </span>
-              {(selectedCard || movingCard) && (
-                <button
-                  aria-label="Put the card down"
-                  onClick={() => {
-                    setSelected(null);
-                    setMoving(null);
-                  }}
-                >
-                  <Icon name="close" size={14} />
-                </button>
-              )}
+              <button
+                aria-label="Put the card down"
+                onClick={() => {
+                  setSelected(null);
+                  setMoving(null);
+                }}
+              >
+                <Icon name="close" size={14} />
+              </button>
             </div>
           )}
-          <div className="workspace-footer">
-            <span>
-              <span className="green-dot" />
-              {value.cards} cards in this binder
-            </span>
-            <span>{binder.pages.length * binder.size - value.cards} empty pockets</span>
-          </div>
         </section>
 
         {!preview && (
           <Sidebar
             binder={binder}
             value={value}
-            safety={safety}
-            onShowRisk={() => setLens("risk")}
-            onMakeSafer={() => {
-              const res = makeSafer(binder, resolve);
-              if (!res) return notify("Nothing to move: every safer pocket already holds a more valuable card. Add a page to make room.");
-              bs.setPages(res.pages);
-              setLens("risk");
-              notify(`Moved ${res.moved} card${res.moved === 1 ? "" : "s"} (${fmtUsd(res.movedValue)}) into safer pockets. Undo with ⌘Z.`);
-            }}
             tab={tab}
             setTab={setTab}
             onPatch={bs.patch}
@@ -732,12 +683,7 @@ function Studio({ db }: { db: Db }) {
       </main>
 
       <footer>
-        <span>
-          folio. <span>A home for your collection.</span>
-        </span>
-        <span>
-          {db.cards.length.toLocaleString()} cards from {db.sets.length} sets <i /> Card data: Pokémon TCG API <i /> Prices: TCGplayer & Cardmarket
-        </span>
+        {db.cards.length.toLocaleString()} cards · Card data: Pokémon TCG API · Prices: TCGplayer via TCGdex
       </footer>
 
       <HoverCard />
@@ -771,7 +717,6 @@ function Studio({ db }: { db: Db }) {
       )}
       {toast && (
         <div className="toast" role="status">
-          <Icon name="check" size={17} />
           {toast}
         </div>
       )}
@@ -818,11 +763,26 @@ function Studio({ db }: { db: Db }) {
   );
 }
 
-function Settings({ onClose, notify, onCheck }: { onClose: () => void; notify: (m: string) => void; onCheck: () => void }) {
+function Settings({
+  status,
+  state,
+  onClose,
+  notify,
+  onCheck,
+}: {
+  status: string;
+  state: string;
+  onClose: () => void;
+  notify: (m: string) => void;
+  onCheck: () => void;
+}) {
   const [key, setKey] = useState(getApiKey());
   return (
     <div className="menu settings" role="dialog" aria-label="Settings">
-      <span className="menu-label">Live prices</span>
+      <span className={`settings-status ${state}`}>
+        <i /> {status}
+      </span>
+      <span className="menu-label">Price source</span>
       <label className="settings-field">
         pokemontcg.io API key <span className="muted">(optional)</span>
         <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="Paste a free key for higher limits" spellCheck={false} />

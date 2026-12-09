@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { type Card } from "../lib/db";
 import { fmtEur, fmtUsd, variantLabel } from "../lib/prices";
-import { DEFAULT_HW, PRESETS, REASON_TEXT, type Hardware, type SafetyReport } from "../lib/safety";
 import type { Binder, PageStyle } from "../lib/store";
 import type { BinderValue } from "../lib/value";
 import { CardImage } from "./CardImage";
@@ -11,9 +10,6 @@ import { Icon } from "./Icon";
 type Props = {
   binder: Binder;
   value: BinderValue;
-  safety: SafetyReport;
-  onMakeSafer: () => void;
-  onShowRisk: () => void;
   tab: string;
   setTab: (t: string) => void;
   onPatch: (p: Partial<Binder>) => void;
@@ -28,18 +24,18 @@ type Props = {
   showCover: () => void;
 };
 
-const COLORS = ["#294d43", "#343e57", "#79658a", "#ba775c", "#b9a889", "#292b2a", "#8a2f35"];
+const COLORS = ["#121214", "#2b2140", "#1c2336", "#1f2c25", "#3b1c24", "#8c7bc4", "#d8d2c4"];
 const STYLES: [PageStyle, string, string][] = [
-  ["sage", "Sage", "Soft pages, like your sketch"],
-  ["black", "Black", "Pro binder, cards pop"],
-  ["clear", "Clear", "See-through sleeves"],
+  ["black", "Black", "Cards pop"],
+  ["sage", "Soft", "Muted green"],
+  ["clear", "Clear", "See-through"],
 ];
 
 export function Sidebar(p: Props) {
   return (
     <aside className="customizer" aria-label="Binder settings and value">
       <div className="inspector-tabs" role="tablist">
-        {["Value", "Safety", "Design", "Details"].map((t) => (
+        {["Value", "Style", "Info"].map((t) => (
           <button key={t} role="tab" aria-selected={p.tab === t} className={p.tab === t ? "active" : ""} onClick={() => p.setTab(t)}>
             {t}
           </button>
@@ -47,9 +43,7 @@ export function Sidebar(p: Props) {
       </div>
       {p.tab === "Value" ? (
         <ValueTab {...p} />
-      ) : p.tab === "Safety" ? (
-        <SafetyTab {...p} />
-      ) : p.tab === "Design" ? (
+      ) : p.tab === "Style" ? (
         <DesignTab {...p} />
       ) : (
         <DetailsTab {...p} />
@@ -63,13 +57,11 @@ function ValueTab({ value, onJump, onRefresh, onDetails }: Props) {
   const max = Math.max(1, ...value.perSpread);
   return (
     <div className="value-tab">
-      <div className="value-hero">
-        <span className="label">Binder value</span>
-        <strong>{value.cards > 0 && value.priced === 0 ? "$ —" : fmtUsd(value.total)}</strong>
-        <span className="value-sub">
+      <div className="value-head">
+        <span>
           {value.cards === 0
             ? "Add cards to see what your binder is worth."
-            : `${value.priced} of ${value.cards} card${value.cards === 1 ? "" : "s"} priced at TCGplayer market`}
+            : `${value.priced} of ${value.cards} priced`}
           {value.loading > 0 && (
             <>
               {" "}
@@ -77,17 +69,17 @@ function ValueTab({ value, onJump, onRefresh, onDetails }: Props) {
             </>
           )}
         </span>
-        {value.eurOnly > 0 && (
-          <span className="value-note">
-            +{fmtEur(value.eurTotal)} from {value.eurOnly} card{value.eurOnly === 1 ? "" : "s"} only listed on Cardmarket
-          </span>
-        )}
-        {value.unpriced > 0 && <span className="value-note">{value.unpriced} with no market listing</span>}
-        {value.offline > 0 && <span className="value-note">{value.offline} waiting for an internet connection</span>}
         <button className="text-button" onClick={onRefresh}>
           <Icon name="refresh" size={13} /> Refresh prices
         </button>
       </div>
+      {value.eurOnly > 0 && (
+        <p className="value-note">
+          +{fmtEur(value.eurTotal)} from {value.eurOnly} card{value.eurOnly === 1 ? "" : "s"} only listed on Cardmarket
+        </p>
+      )}
+      {value.unpriced > 0 && <p className="value-note">{value.unpriced} with no market listing</p>}
+      {value.offline > 0 && <p className="value-note">{value.offline} waiting for an internet connection</p>}
 
       {value.cards > 0 && (
         <>
@@ -138,131 +130,6 @@ function ValueTab({ value, onJump, onRefresh, onDetails }: Props) {
           </section>
         </>
       )}
-      <p className="details-note">
-        Market value is TCGplayer's market price for the printing shown, in US dollars. Prices refresh every 12 hours while you use folio.
-      </p>
-    </div>
-  );
-}
-
-function SafetyTab({ binder, safety, onPatch, onMakeSafer, onJump, onShowRisk }: Props) {
-  const hw = binder.hardware ?? DEFAULT_HW;
-  const preset = PRESETS.find((x) => x.hw.kind === hw.kind && x.hw.capacity === hw.capacity)?.id ?? "custom";
-  const set = (patch: Partial<Hardware>) => onPatch({ hardware: { ...hw, ...patch } });
-  const movable = safety.atRisk.filter((a) => a.usd >= 1).length;
-  return (
-    <div className="safety-tab">
-      <div className="safety-hero">
-        <div className={`safety-score ${safety.score >= 90 ? "good" : safety.score >= 60 ? "ok" : "bad"}`}>
-          <strong>{safety.score}</strong>
-          <span>/100</span>
-        </div>
-        <div>
-          <b>{safety.valueAtRisk > 0 ? `${fmtUsd(safety.valueAtRisk)} sits in risky pockets` : "Nothing valuable in a risky pocket"}</b>
-          <small>How well this layout protects what it's worth. 100 means every card of value sits where it can't get dinged.</small>
-        </div>
-      </div>
-
-      <section className="control-section">
-        <div className="control-title">
-          <h3>Your physical binder</h3>
-        </div>
-        <label className="field">
-          <span>Binder</span>
-          <select
-            value={preset}
-            onChange={(e) => {
-              const pr = PRESETS.find((x) => x.id === e.target.value);
-              if (pr) set(pr.hw);
-            }}
-          >
-            {PRESETS.map((pr) => (
-              <option key={pr.id} value={pr.id}>
-                {pr.label}
-              </option>
-            ))}
-            {preset === "custom" && <option value="custom">Custom</option>}
-          </select>
-        </label>
-        <div className="seg-row">
-          <span>Pockets load from</span>
-          <div className="seg">
-            {(["side", "top"] as const).map((v) => (
-              <button key={v} className={hw.loading === v ? "on" : ""} onClick={() => set({ loading: v })}>
-                {v === "side" ? "Side" : "Top"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="seg-row">
-          <span>Kept on the shelf</span>
-          <div className="seg">
-            {(["upright", "flat"] as const).map((v) => (
-              <button key={v} className={hw.storage === v ? "on" : ""} onClick={() => set({ storage: v })}>
-                {v === "upright" ? "Upright" : "Lying flat"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="fill-meter" title={`${safety.cardCount} of ${hw.capacity} cards`}>
-          <span style={{ width: `${Math.min(100, safety.fill * 100)}%` }} className={safety.fill > 1 ? "over" : ""} />
-        </div>
-        <p className="field-hint">
-          {safety.cardCount} cards in a {hw.capacity}-card binder ({Math.round(safety.fill * 100)}% full).
-        </p>
-      </section>
-
-      {safety.warnings.length > 0 && (
-        <section className="control-section">
-          {safety.warnings.map((w) => (
-            <div key={w.id} className={`warning ${w.level}`}>
-              <b>{w.title}</b>
-              <p>{w.detail}</p>
-            </div>
-          ))}
-        </section>
-      )}
-
-      <section className="control-section">
-        <div className="control-title">
-          <h3>Cards in risky pockets</h3>
-          <button className="text-button" onClick={onShowRisk}>
-            Show on binder
-          </button>
-        </div>
-        {safety.atRisk.length === 0 ? (
-          <p className="muted small">
-            {hw.kind === "zip" ? "Zip binders have no rings to press into cards, so every pocket counts as safe." : "Every card is in a safe pocket."}
-          </p>
-        ) : (
-          <ol className="top-cards">
-            {safety.atRisk.slice(0, 6).map((a) => (
-              <li key={`${a.page}-${a.slot}`}>
-                <button onClick={() => onJump(Math.floor(a.page / 2), a.card)} title={a.risk.reasons.map((r) => REASON_TEXT[r]).join(". ")}>
-                  <span className="thumb">
-                    <CardImage card={a.card} />
-                  </span>
-                  <span className="tc-name">
-                    <b>{a.card.name}</b>
-                    <small>
-                      Page {a.page + 1} · {a.risk.reasons.map((r) => (r === "spine" ? "by the rings" : r === "outer" ? "outer page" : "bottom row")).join(", ")}
-                    </small>
-                  </span>
-                  <span className="tc-val">{a.usd ? fmtUsd(a.usd) : "—"}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
-        {movable > 0 && (
-          <>
-            <button className="button primary wide" onClick={onMakeSafer}>
-              Move valuables to safe pockets
-            </button>
-            <p className="field-hint">Swaps each valuable card with the cheapest card in a safe pocket nearby. This changes your card order; undo with ⌘Z.</p>
-          </>
-        )}
-      </section>
     </div>
   );
 }
@@ -273,7 +140,7 @@ function DesignTab({ binder, onPatch, onSize, onCoverUpload, showCover }: Props)
     <>
       <section className="control-section">
         <div className="control-title">
-          <h3>Cover art</h3>
+          <h3>Cover</h3>
           <button className="text-button" onClick={showCover}>
             View cover <Icon name="chevron" size={12} />
           </button>
@@ -310,7 +177,7 @@ function DesignTab({ binder, onPatch, onSize, onCoverUpload, showCover }: Props)
       </section>
       <section className="control-section">
         <div className="control-title">
-          <h3>Binder color</h3>
+          <h3>Color</h3>
         </div>
         <div className="color-options">
           {COLORS.map((c) => (

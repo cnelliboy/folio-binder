@@ -19,8 +19,6 @@ import { hoverCard, suppressHover, unhoverCard } from "../lib/hover";
 import { isNetBlocked } from "../lib/net";
 import { fmtUsd, usePriceVersion, valueOf } from "../lib/prices";
 import { playFlip, playLand, playPull } from "../lib/sound";
-import type { PocketRisk } from "../lib/safety";
-import { REASON_TEXT } from "../lib/safety";
 import type { Binder, Slot } from "../lib/store";
 import { CardImage } from "./CardImage";
 import { CoverFace } from "./Cover";
@@ -37,7 +35,7 @@ export type BookApi = {
   spread: () => number;
   stage: () => HTMLElement | null;
 };
-export type Lens = "none" | "value" | "risk";
+export type Lens = "none" | "value";
 
 type Ctx = {
   binder: Binder;
@@ -54,7 +52,6 @@ type Ctx = {
   onPocketDrag: (from: Spot | null) => void;
   onHint: (msg: string) => void;
   lens: Lens;
-  risk: PocketRisk[][];
 };
 const BookCtx = createContext<Ctx>(null!);
 
@@ -398,10 +395,10 @@ export function BinderBook(props: Props) {
   const leavesLeft = Math.max(0, spread);
   const leavesRight = Math.max(0, lastSpread - spread);
 
-  const { resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint, lens, risk } = props;
+  const { resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint, lens } = props;
   const ctx = useMemo<Ctx>(
-    () => ({ binder, resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint, lens, risk }),
-    [binder, resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint, lens, risk],
+    () => ({ binder, resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint, lens }),
+    [binder, resolve, preview, selected, moving, dragging, lastPlaced, onPlace, onPick, onRemove, onDetails, onPocketDrag, onHint, lens],
   );
   const style = {
     width: bookW,
@@ -594,8 +591,6 @@ const Pocket = memo(function Pocket({
   const cardRef = useRef<HTMLSpanElement>(null);
   const at = { page, slot: index };
   const picked = ctx.moving?.page === page && ctx.moving.slot === index;
-  const risk = ctx.risk[page]?.[index];
-  const danger = !!card && !!risk && risk.level >= 2 && usd >= 5;
   const fresh = ctx.lastPlaced && ctx.lastPlaced.page === page && ctx.lastPlaced.slot === index && Date.now() - ctx.lastPlaced.t < 900;
   const accepts = (e: DragEvent) => e.dataTransfer.types.includes(CARD_MIME) || e.dataTransfer.types.includes(POCKET_MIME);
 
@@ -647,7 +642,7 @@ const Pocket = memo(function Pocket({
     <div
       className={`pocket ${card ? "filled" : ""} ${over ? "drag-over" : ""} ${picked ? "picked" : ""} ${
         !card && (ctx.selected || ctx.moving) && live ? "ready" : ""
-      } heat-${card ? heat(usd) : 0} risk-${risk?.level ?? 0} ${danger ? "at-risk" : ""}`}
+      } heat-${card ? heat(usd) : 0}`}
       {...dropProps}
     >
       <button
@@ -700,17 +695,13 @@ const Pocket = memo(function Pocket({
         ) : (
           <span className="pocket-empty">
             <Icon name="plus" size={16} />
-            <span className="pocket-hint">{ctx.selected || ctx.moving ? "Place here" : "Drop card"}</span>
+            {(ctx.selected || ctx.moving) && <span className="pocket-hint">Place here</span>}
           </span>
         )}
       </button>
       <span className="sleeve" aria-hidden="true" />
       {ctx.lens === "value" && card && usd > 0 && <span className="sticker">{money(usd)}</span>}
-      {ctx.lens === "risk" && risk && risk.level > 0 && (
-        <span className={`risk-mark ${danger ? "hot" : ""}`} title={risk.reasons.map((r) => REASON_TEXT[r]).join(". ")}>
-          {danger ? `${money(usd)} at risk` : ""}
-        </span>
-      )}
+
       {card && live && (
         <>
           <button className="pocket-x" aria-label={`Take ${card.name} out`} onClick={() => ctx.onRemove(at)}>

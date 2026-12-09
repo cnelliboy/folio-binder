@@ -1,6 +1,5 @@
 // Binders: multiple binders, saved in this browser, with undo/redo for card moves.
 import { useCallback, useEffect, useMemo, useReducer } from "react";
-import type { Hardware } from "./safety";
 
 export type Slot = { id: string; v?: string } | null;
 export type PageStyle = "sage" | "black" | "clear";
@@ -15,8 +14,6 @@ export type Binder = {
   coverArt?: string;
   pageStyle: PageStyle;
   size: 4 | 9 | 12;
-  /** the physical binder this plan lives in (for the safety check) */
-  hardware?: Hardware;
   pages: Slot[][];
   customCards: CustomCard[];
   created: number;
@@ -31,6 +28,7 @@ type State = {
 };
 
 const KEY = "folio.binders.v2";
+const LOOK_KEY = "folio.look.v3";
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const blankPages = (size: number, count = 2): Slot[][] =>
   Array.from({ length: count }, () => Array<Slot>(size).fill(null));
@@ -53,9 +51,9 @@ export function sampleBinder(): Binder {
     title: "Into the green",
     description: "A little collection of my favorite full arts.",
     owner: "Chase Nelson",
-    color: "#294d43",
+    color: "#121214",
     theme: 0,
-    pageStyle: "sage",
+    pageStyle: "black",
     size: 9,
     pages,
     customCards: [],
@@ -65,7 +63,7 @@ export function sampleBinder(): Binder {
 }
 
 export function newBinder(n: number): Binder {
-  const colors = ["#343e57", "#79658a", "#ba775c", "#292b2a", "#294d43"];
+  const colors = ["#2b2140", "#1c2336", "#1f2c25", "#3b1c24", "#121214"];
   return {
     id: uid(),
     title: `Binder ${n}`,
@@ -87,7 +85,14 @@ function load(): State {
     if (raw) {
       const parsed = JSON.parse(raw) as { binders: Binder[]; activeId: string };
       if (parsed.binders?.length) {
-        const binders = parsed.binders.map((b) => ({ ...sampleBinder(), ...b, customCards: b.customCards ?? [] }));
+        // the old green sample binder moves to the new black look once
+        const restyle = !localStorage.getItem(LOOK_KEY);
+        const binders = parsed.binders.map((b) => {
+          const out = { ...sampleBinder(), ...b, customCards: b.customCards ?? [] };
+          if (restyle && b.color === "#294d43" && b.pageStyle === "sage") Object.assign(out, { color: "#121214", pageStyle: "black" });
+          return out;
+        });
+        localStorage.setItem(LOOK_KEY, "1");
         const activeId = binders.some((b) => b.id === parsed.activeId) ? parsed.activeId : binders[0].id;
         return { binders, activeId, past: [], future: [] };
       }
