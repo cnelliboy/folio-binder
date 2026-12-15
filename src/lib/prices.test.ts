@@ -153,6 +153,30 @@ describe("cache", () => {
     expect(JSON.parse(localStorage.getItem(CACHE_KEY)!)["base1-10"]).toEqual({ none: then });
   });
 
+  it("keeps good entries when one cached entry is damaged", async () => {
+    localStorage.setItem(
+      CACHE_KEY,
+      JSON.stringify({
+        broken: null,
+        "base1-10": { none: Date.now() },
+        "base1-4": { id: "base1-4", source: "TCGdex", fetchedAt: Date.now(), tcg: { variants: { holofoil: { market: 400 } } } },
+      }),
+    );
+    const { prices } = await fresh();
+    expect(prices.getPrice("base1-10")).toBe("none");
+    expect(prices.asInfo(prices.getPrice("base1-4"))?.tcg?.variants.holofoil.market).toBe(400);
+  });
+
+  it("doesn't write prices back after the cache is cleared", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(tcgdexCard())));
+    const { db, prices } = await fresh();
+    prices.requestPrices([db.byId.get("base1-4")!], { urgent: true });
+    await vi.waitFor(() => expect(prices.asInfo(prices.getPrice("base1-4"))).toBeDefined());
+    prices.clearPriceCache(); // a save is already scheduled at this point
+    await new Promise((r) => setTimeout(r, 900)); // longer than the save delay
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+  });
+
   it("clearPriceCache empties memory and storage", async () => {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ "base1-10": { none: Date.now() } }));
     const { prices } = await fresh();

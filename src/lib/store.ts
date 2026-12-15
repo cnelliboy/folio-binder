@@ -29,6 +29,7 @@ export type State = {
 
 const KEY = "folio.binders.v2";
 const LOOK_KEY = "folio.look.v3";
+const BACKUP_KEY = "folio.binders.backup";
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const blankPages = (size: number, count = 2): Slot[][] =>
   Array.from({ length: count }, () => Array<Slot>(size).fill(null));
@@ -136,8 +137,9 @@ export function binderFileName(title: string): string {
 }
 
 export function load(): State {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(KEY);
+    raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as { binders?: unknown; activeId?: unknown };
       // the old green sample binder moves to the new black look once
@@ -156,6 +158,15 @@ export function load(): State {
     }
   } catch {
     /* fall through to the sample */
+  }
+  // The sample binder is saved over this moments from now, so keep what couldn't be read
+  // somewhere it can still be recovered from (folio.binders.backup in this browser's storage).
+  if (raw) {
+    try {
+      localStorage.setItem(BACKUP_KEY, raw);
+    } catch {
+      /* storage full or blocked */
+    }
   }
   const b = sampleBinder();
   return { binders: [b], activeId: b.id, past: [], future: [] };

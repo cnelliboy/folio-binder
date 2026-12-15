@@ -243,6 +243,25 @@ describe("load", () => {
     expect(load().binders[0].title).toBe("Into the green");
   });
 
+  it("keeps a save it can't read aside, since the sample binder is saved over it moments later", () => {
+    localStorage.setItem(KEY, "{not json");
+    load();
+    expect(localStorage.getItem("folio.binders.backup")).toBe("{not json");
+  });
+
+  it("keeps a save with no usable binders aside too", () => {
+    const raw = JSON.stringify({ binders: [{ title: "pages lost" }], activeId: "x" });
+    localStorage.setItem(KEY, raw);
+    load();
+    expect(localStorage.getItem("folio.binders.backup")).toBe(raw);
+  });
+
+  it("doesn't make a backup when the save loads fine", () => {
+    localStorage.setItem(KEY, JSON.stringify({ binders: [newBinder(1)], activeId: "" }));
+    load();
+    expect(localStorage.getItem("folio.binders.backup")).toBeNull();
+  });
+
   it("restores saved binders and the open one", () => {
     const a = newBinder(1);
     const b = newBinder(2);

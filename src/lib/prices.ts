@@ -97,6 +97,7 @@ function loadCache() {
     const obj = JSON.parse(raw) as Record<string, PriceInfo | { none: number }>;
     const now = Date.now();
     for (const [id, v] of Object.entries(obj)) {
+      if (!v || typeof v !== "object") continue; // one damaged entry shouldn't cost the whole cache
       if ("none" in v) {
         if (now - v.none < TTL) {
           store.set(id, "none");
@@ -151,6 +152,7 @@ export function retryOffline() {
   emit();
 }
 export function clearPriceCache() {
+  clearTimeout(saveTimer); // a save already scheduled would write the cleared prices back
   store.clear();
   noneAt.clear();
   try {

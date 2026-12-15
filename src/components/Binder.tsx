@@ -15,6 +15,7 @@ import {
   type Ref,
 } from "react";
 import { cardImage, isFoil, type Card } from "../lib/db";
+import { heat, money } from "../lib/format";
 import { hoverCard, suppressHover, unhoverCard } from "../lib/hover";
 import { isNetBlocked } from "../lib/net";
 import { fmtUsd, usePriceVersion, valueOf } from "../lib/prices";
@@ -569,8 +570,6 @@ function Paper({ index, side, interactive }: { index: number; side: "left" | "ri
   );
 }
 
-const heat = (usd: number) => (usd >= 100 ? 3 : usd >= 20 ? 2 : usd >= 3 ? 1 : 0);
-const money = (n: number) => (n >= 1000 ? `$${(n / 1000).toFixed(1)}k` : n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
 
 const Pocket = memo(function Pocket({
   page,
