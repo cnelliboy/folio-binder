@@ -255,4 +255,39 @@ describe("the whole app", () => {
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(screen.getByRole("button", { name: "Empty pocket 4 on page 1" })).toBeTruthy();
   });
+
+  it("opens a card's details from its pocket and closes them with Escape", async () => {
+    const user = await openApp();
+    const [info] = screen.getAllByRole("button", { name: /^Details and value for / });
+    const name = info.getAttribute("aria-label")!.replace("Details and value for ", "");
+    await user.click(info);
+    const drawer = screen.getByRole("dialog", { name: `${name} details` });
+    expect(within(drawer).getByRole("button", { name: /Add another copy/ })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: `${name} details` })).toBeNull();
+  });
+
+  it("adds a card from its details to the pages you're looking at", async () => {
+    const user = await openApp();
+    await user.type(screen.getByRole("textbox", { name: "Search every Pokémon card" }), "4/102");
+    await user.click((await screen.findAllByRole("button", { name: "Details for Charizard" }))[0]);
+    await user.click(within(screen.getByRole("dialog", { name: "Charizard details" })).getByRole("button", { name: /Add to binder/ }));
+    expect(toast().textContent).toMatch("Charizard added to page 1.");
+    expect(screen.getByRole("button", { name: "Charizard, page 1 pocket 4. Click to pick up and move." })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Charizard details" })).toBeNull();
+  });
+
+  it("preview mode hides the editing tools and opens details on click", async () => {
+    const user = await openApp();
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(screen.queryByRole("complementary", { name: "Card library" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryAllByRole("button", { name: /^Take .+ out$/ })).toHaveLength(0);
+    const card = screen.getByRole("button", { name: /, page 1 pocket 1$/ });
+    await user.click(card);
+    expect(screen.getByRole("dialog", { name: /details$/ })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("complementary", { name: "Card library" })).toBeTruthy();
+  });
 });
