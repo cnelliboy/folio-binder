@@ -166,7 +166,14 @@ describe("card pictures", () => {
       "https://images.pokemontcg.io/sv3pt5/6_hires.png",
       "https://images.scrydex.com/pokemon/sv3pt5-6/large",
       "https://assets.tcgdex.net/en/sv/sv03.5/006/high.webp",
+      "https://wsrv.nl/?url=images.pokemontcg.io%2Fsv3pt5%2F6_hires.png",
     ]);
+  });
+
+  it("ends with an image relay, for networks that block the card hosts themselves", () => {
+    const urls = cardImages(db.byId.get("base1-4")!);
+    expect(urls.at(-1)).toBe("https://wsrv.nl/?url=images.pokemontcg.io%2Fbase1%2F4.png");
+    expect(urls.filter((u) => u.startsWith("https://wsrv.nl/"))).toHaveLength(1);
   });
 
   it("does not list the same host twice for scrydex sets", () => {

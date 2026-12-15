@@ -3,7 +3,7 @@ import { cardImages, TYPE_COLORS, type Card } from "../lib/db";
 import { reportImage, useRetryToken } from "../lib/net";
 
 /**
- * Card art. Tries each image host in turn (pokemontcg.io → Scrydex → TCGdex);
+ * Card art. Tries each image host in turn (pokemontcg.io → Scrydex → TCGdex → an image relay);
  * if none can be reached it draws a stand-in with the card's name and set.
  */
 export const CardImage = memo(function CardImage({ card, size = "small", eager = false }: { card: Card; size?: "small" | "large"; eager?: boolean }) {
@@ -29,7 +29,8 @@ export const CardImage = memo(function CardImage({ card, size = "small", eager =
         src={chain[cur.i]}
         alt={`${card.name}, ${card.set.name} ${card.number}`}
         loading={eager ? "eager" : "lazy"}
-        decoding="async"
+        // Binder pockets decode with the page: an async decode let a turned page show empty sleeves for a moment.
+        decoding={eager ? "sync" : "async"}
         referrerPolicy="no-referrer"
         draggable={false}
         onLoad={() => {
