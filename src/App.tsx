@@ -147,12 +147,22 @@ function Studio({ db }: { db: Db }) {
   useEffect(() => {
     if (spread > lastSpread) setSpread(Math.max(0, lastSpread));
   }, [spread, lastSpread]);
+  // undo or redo can empty the pocket a card was picked up from; put the hand down so pockets keep working
+  useEffect(() => {
+    if (moving && !binder.pages[moving.page]?.[moving.slot]) setMoving(null);
+  }, [moving, binder.pages]);
 
   // ----- binder edits -----
   const clonePages = () => binder.pages.map((p) => [...p]);
   const place = useEvt((to: Spot, id: string, from?: Spot) => {
       const card = resolve(id);
       if (!card) return;
+      if (!from && binder.pages[to.page]?.[to.slot]?.id === id) {
+        // already there: keep its chosen printing and don't add an undo step
+        setSelected(null);
+        setMoving(null);
+        return;
+      }
       const { pages, replaced: prev } = swapOrPlace(binder.pages, to, id, from);
       bs.setPages(pages);
       playSlide();
@@ -220,6 +230,7 @@ function Studio({ db }: { db: Db }) {
     if (n === binder.size) return;
     bs.patch({ size: n, pages: reflow(binder.pages, n) });
     setSpread(0);
+    setMoving(null); // pocket positions change, so a picked-up card has nowhere to come from
     notify(`Pages re-flowed to ${n} pockets. Every card is still here.`);
   };
 
