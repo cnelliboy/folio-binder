@@ -272,7 +272,8 @@ export function searchCards(db: Db, q: Query): Card[] {
   const unpad = (n: string) => n.replace(/^0+(?=\w)/, "");
   for (const t of tokens) {
     const dex = /^#(\d+)$/.exec(t);
-    const printed = /^([a-z]*\d+[a-z]*)\/(\d+)$/.exec(t);
+    // "4/102", "004/102", and subset numbers printed like "TG01/TG30" or "SV107/SV122"
+    const printed = /^([a-z]*\d+[a-z]*)\/[a-z]*(\d+)$/.exec(t);
     if (dex) dexWanted = parseInt(dex[1], 10);
     else if (printed) numWanted = { n: unpad(printed[1]), total: parseInt(printed[2], 10) };
     else textTokens.push(t);

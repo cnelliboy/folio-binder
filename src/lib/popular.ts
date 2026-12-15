@@ -34,6 +34,7 @@ export function popularCards(db: Db, limit = 240): Card[] {
   const out: Card[] = [];
   const seen = new Set<string>();
   for (const id of PINNED) {
+    if (out.length >= limit) return out;
     const c = db.byId.get(id);
     if (c) {
       out.push(c);

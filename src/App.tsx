@@ -13,7 +13,8 @@ import { retryNetwork, useNetBlocked } from "./lib/net";
 import { popularCards } from "./lib/popular";
 import { clearPriceCache, fmtUsd, getApiKey, requestPrices, retryOffline, setApiKey, useApiStatus, usePriceVersion } from "./lib/prices";
 import { isMuted, playPull, playSlide, setMuted } from "./lib/sound";
-import { blankPages, newBinder, reflow, shrinkImage, uid, useBinders, type Binder, type Slot } from "./lib/store";
+import { addCards, swapOrPlace } from "./lib/layout";
+import { binderFileName, blankPages, newBinder, reflow, sanitizeBinder, shrinkImage, uid, useBinders, type Binder } from "./lib/store";
 import { binderValue } from "./lib/value";
 
 /** A callback whose identity never changes but always runs the latest code (keeps memoized children from re-rendering). */
@@ -152,19 +153,14 @@ function Studio({ db }: { db: Db }) {
   const place = useEvt((to: Spot, id: string, from?: Spot) => {
       const card = resolve(id);
       if (!card) return;
-      const pages = binder.pages.map((p) => [...p]);
-      const prev = pages[to.page][to.slot];
-      if (from) {
-        pages[to.page][to.slot] = pages[from.page][from.slot];
-        pages[from.page][from.slot] = prev;
-      } else pages[to.page][to.slot] = { id };
+      const { pages, replaced: prev } = swapOrPlace(binder.pages, to, id, from);
       bs.setPages(pages);
       playSlide();
       setLastPlaced({ ...to, t: Date.now() });
       setSelected(null);
       setMoving(null);
       requestPrices([card], { urgent: true });
-      if (!from && prev) notify(`${card.name} replaced ${resolve(prev.id)?.name ?? "a card"}.`);
+      if (prev) notify(`${card.name} replaced ${resolve(prev.id)?.name ?? "a card"}.`);
   });
   const remove = useEvt((at: Spot) => {
       const pages = binder.pages.map((p) => [...p]);
@@ -193,28 +189,12 @@ function Studio({ db }: { db: Db }) {
   const addMany = useEvt((cards: Card[], startAtCurrent = false) => {
     if (!cards.length) return;
     const size = binder.size;
-    let flat: Slot[] = binder.pages.flat();
-    let start: number;
-    if (startAtCurrent) {
-      const from = Math.max(0, spread) * 2 * size;
-      start = flat.findIndex((s, i) => i >= from && !s);
-      if (start < 0) start = flat.findIndex((s) => !s);
-    } else {
-      let last = -1;
-      flat.forEach((s, i) => s && (last = i));
-      start = last + 1;
-    }
-    if (start < 0) start = flat.length;
-    const slots: number[] = [];
-    for (let i = start; slots.length < cards.length; i++) if (i >= flat.length || !flat[i]) slots.push(i);
-    const needed = slots[slots.length - 1] + 1;
-    if (needed > flat.length) {
-      const pagesNeeded = Math.ceil(needed / size);
-      const even = pagesNeeded + (pagesNeeded % 2);
-      flat = [...flat, ...Array<Slot>(even * size - flat.length).fill(null)];
-    }
-    cards.forEach((c, i) => (flat[slots[i]] = { id: c.id }));
-    const pages = Array.from({ length: flat.length / size }, (_, p) => flat.slice(p * size, (p + 1) * size));
+    const { pages, slots } = addCards(
+      binder.pages,
+      size,
+      cards.map((c) => c.id),
+      startAtCurrent ? Math.max(0, spread) * 2 : undefined,
+    );
     bs.setPages(pages);
     playSlide();
     requestPrices(cards);
@@ -308,7 +288,7 @@ function Studio({ db }: { db: Db }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${binder.title.trim().replace(/\s+/g, "-").toLowerCase() || "my-binder"}.folio.json`;
+    a.download = binderFileName(binder.title);
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     notify("Binder exported. Import it on any device to pick up where you left off.");
@@ -316,19 +296,9 @@ function Studio({ db }: { db: Db }) {
   const importBinder = async (f: File) => {
     try {
       const data = JSON.parse(await f.text());
-      const b = (data.binder ?? data) as Partial<Binder> & { pages?: unknown };
-      if (!Array.isArray(b.pages)) throw new Error("bad");
-      const size = ([4, 9, 12] as const).includes(b.size as 4) ? (b.size as 4 | 9 | 12) : 9;
-      const pages = (b.pages as unknown[][]).map((p) =>
-        Array.from({ length: size }, (_, i) => {
-          const s = p[i] as Slot | string | null;
-          if (!s) return null;
-          if (typeof s === "string") return { id: s };
-          return typeof s.id === "string" ? { id: s.id, ...(s.v ? { v: s.v } : {}) } : null;
-        }),
-      );
-      if (pages.length % 2) pages.push(Array(size).fill(null));
-      const fresh: Binder = { ...newBinder(bs.binders.length + 1), ...b, size, pages, id: uid(), customCards: b.customCards ?? [] } as Binder;
+      const parsed = sanitizeBinder(data?.binder ?? data, newBinder(bs.binders.length + 1));
+      if (!parsed) throw new Error("bad");
+      const fresh: Binder = { ...parsed, id: uid() };
       bs.add(fresh);
       notify(`Imported “${fresh.title}”.`);
     } catch {
