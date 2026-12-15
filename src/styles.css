@@ -1192,7 +1192,7 @@ code {
 .book {
   position: relative;
   transform-style: preserve-3d;
-  transition: transform 0.72s cubic-bezier(0.3, 0.7, 0.2, 1);
+  transition: transform 0.4s cubic-bezier(0.3, 0.7, 0.2, 1);
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -1207,12 +1207,11 @@ code {
   height: 26px;
   transform: translateX(-50%);
   border-radius: 50%;
-  background: radial-gradient(closest-side, #000000b0, #00000000);
-  filter: blur(6px);
+  background: radial-gradient(closest-side, #00000090, #00000000);
   pointer-events: none;
   transition:
-    width 0.7s,
-    transform 0.72s cubic-bezier(0.3, 0.7, 0.2, 1);
+    width 0.4s,
+    transform 0.4s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 .book-shadow.closed {
   transform: translateX(-50%) scaleX(0.5);
@@ -1274,7 +1273,7 @@ code {
   opacity: 0;
 }
 .sheet.left {
-  transition: opacity 0.45s;
+  transition: opacity 0.2s;
 }
 .sheet {
   position: absolute;
@@ -1633,6 +1632,16 @@ code {
   transform: translateZ(1px);
   transform-style: preserve-3d;
   pointer-events: none;
+  will-change: transform; /* own layer, so a turn doesn't repaint the whole book */
+}
+/* While a page turns, the pages under it don't react to the pointer or lift their cards in 3D,
+   so nothing behind the turning page is redrawn or shows through it. */
+.book.flipping .sheet {
+  pointer-events: none;
+}
+.book.flipping .pocket-btn,
+.leaf .pocket-btn {
+  perspective: none;
 }
 .face {
   position: absolute;
