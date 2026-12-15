@@ -490,9 +490,9 @@ function Studio({ db }: { db: Db }) {
         )}
 
         <section className="binder-workspace" aria-label="Binder">
-          <div className="mat-head">
+          <div className="canvas-toolbar">
             <div className="hero" aria-live="polite">
-              <span className="hero-label">Binder value</span>
+              <span className="hero-label">Value</span>
               <strong className="hero-value">{value.cards > 0 && value.priced === 0 ? "$ —" : fmtUsd(value.total)}</strong>
               <span className="hero-sub">
                 {value.cards} card{value.cards === 1 ? "" : "s"} · {binder.pages.length} pages
@@ -505,8 +505,7 @@ function Studio({ db }: { db: Db }) {
                       : ""}
               </span>
             </div>
-          </div>
-          <div className="canvas-toolbar">
+            <span className="tool-spacer" />
             <div className="seg" role="group" aria-label="View">
               <button className={spread >= 0 ? "on" : ""} onClick={() => spread < 0 && book.current?.flipTo(0)}>
                 Pages
@@ -515,7 +514,6 @@ function Studio({ db }: { db: Db }) {
                 Cover
               </button>
             </div>
-            <span className="tool-spacer" />
             <button
               className={`icon-button ${lens === "value" ? "on" : ""}`}
               aria-pressed={lens === "value"}
