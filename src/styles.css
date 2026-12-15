@@ -1463,7 +1463,8 @@ h3,
   position: absolute;
   inset: 3.5% 4.5% 3%;
   border-radius: 4.5% / 3.3%;
-  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  /* flat at rest: a 3D transform on every card made browsers draw cards over or through a turning page */
+  transform: none;
   transition:
     transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
     box-shadow 0.3s;
@@ -1664,12 +1665,11 @@ h3,
   pointer-events: none;
   will-change: transform; /* own layer, so a turn doesn't repaint the whole book */
 }
-/* While a page turns, the pages under it don't react to the pointer or lift their cards in 3D,
-   so nothing behind the turning page is redrawn or shows through it. */
+/* While a page turns, the pages under it don't react to the pointer, so no card lifts
+   in 3D and nothing behind the turning page is redrawn or shows through it. */
 .book.flipping .sheet {
   pointer-events: none;
 }
-.book.flipping .pocket-btn,
 .leaf .pocket-btn {
   perspective: none;
 }

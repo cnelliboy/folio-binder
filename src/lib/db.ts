@@ -202,6 +202,8 @@ export function cardImages(card: Card, size: "small" | "large" = "small"): strin
   if (!card.set.scrydex) out.push(`https://images.scrydex.com/pokemon/${encodeURIComponent(card.id)}/${size}`);
   const t = tcgdexIds(card);
   if (t) out.push(`https://assets.tcgdex.net/en/${t.serie}/${t.set}/${encodeURIComponent(t.local)}/${size === "large" ? "high" : "low"}.webp`);
+  // Last, the same picture through a public image relay, for networks or blockers that stop the card hosts.
+  out.push(`https://wsrv.nl/?url=${encodeURIComponent(out[0].replace(/^https:\/\//, ""))}`);
   return out;
 }
 export function setSymbol(set: CardSet) {
