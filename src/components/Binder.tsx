@@ -78,6 +78,9 @@ function pageUnits(size: number) {
 type FlipState = { from: number; dir: 1 | -1; dragging: boolean; fast: boolean };
 const easeInOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 const easeOut = (k: number) => 1 - (1 - k) ** 3;
+/** How long one page turn takes (ms): a normal turn, and each page while riffling to a far page. */
+export const TURN_MS = 380;
+export const RIFFLE_MS = 170;
 
 type Props = Omit<Ctx, "onHint"> & {
   spread: number;
@@ -138,6 +141,12 @@ export function BinderBook(props: Props) {
       const leaf = leafRef.current;
       if (leaf) {
         leaf.style.transform = `translateZ(1px) rotateY(${rot.toFixed(2)}deg)`;
+        // Show exactly one side. Browsers don't always honour backface-visibility for card
+        // pictures inside the page, which let the old page's cards show through the new one.
+        const faces = leaf.querySelectorAll<HTMLElement>(":scope > .face");
+        const showingBack = rot < -90;
+        if (faces[0]) faces[0].style.visibility = showingBack ? "hidden" : "visible";
+        if (faces[1]) faces[1].style.visibility = showingBack ? "visible" : "hidden";
         const shades = leaf.querySelectorAll<HTMLElement>(".shade");
         if (shades[0]) shades[0].style.opacity = (Math.max(0, -Math.cos(a)) * 0.35 + lift * 0.18).toFixed(3);
         if (shades[1]) shades[1].style.opacity = (Math.max(0, Math.cos(a)) * 0.35 + lift * 0.18).toFixed(3);
@@ -190,8 +199,10 @@ export function BinderBook(props: Props) {
       const fs = flipRef.current;
       if (!fs) return;
       const from = tRef.current;
-      const t0 = performance.now();
+      // Time from the first frame, on the frame clock itself, so the turn runs for exactly `ms`.
+      let t0 = -1;
       const step = (now: number) => {
+        if (t0 < 0) t0 = now;
         const k = Math.min(1, (now - t0) / ms);
         paint(from + (to - from) * ease(k));
         if (k < 1) rafRef.current = requestAnimationFrame(step);
@@ -220,7 +231,7 @@ export function BinderBook(props: Props) {
     if (flipRef.current || !canFlip(dir, from)) return;
     begin(dir, false, fast, from);
     playFlip(fast ? 2 : 1);
-    requestAnimationFrame(() => animate(1, fast ? 260 : 720, fast ? easeOut : easeInOut));
+    animate(1, fast ? RIFFLE_MS : TURN_MS, fast ? easeOut : easeInOut);
   };
 
   useLayoutEffect(() => {
@@ -237,9 +248,9 @@ export function BinderBook(props: Props) {
       if (target === s) return;
       const dir = target > s ? 1 : -1;
       const dist = Math.abs(target - s);
-      if (dist > 4) {
-        // jump most of the way, then riffle the last few pages so it still feels like paging through
-        const near = target - dir * 3;
+      if (dist > 2) {
+        // jump most of the way, then riffle the last two pages so it still feels like paging through
+        const near = target - dir * 2;
         spreadRef.current = near;
         onSpread(near);
         requestAnimationFrame(() => startAuto(dir, true, near));
@@ -313,7 +324,7 @@ export function BinderBook(props: Props) {
     const t = tRef.current;
     const towards = d.dir === 1 ? -d.v : d.v; // px/ms in the turning direction
     const commit = towards > 0.45 || (t > 0.42 && towards > -0.3);
-    animate(commit ? 1 : 0, Math.max(160, 520 * (commit ? 1 - t : t)), easeOut);
+    animate(commit ? 1 : 0, Math.max(120, 340 * (commit ? 1 - t : t)), easeOut);
   };
 
   // ----- touch: swipe anywhere on the pages -----
@@ -371,7 +382,11 @@ export function BinderBook(props: Props) {
     const ids = [...(pages[2 * spread + 2] ?? []), ...(pages[2 * spread + 3] ?? []), ...(pages[2 * spread - 1] ?? []), ...(pages[2 * spread - 2] ?? [])];
     for (const s of ids) {
       const c = s && props.resolve(s.id);
-      if (c && !c.custom) new Image().src = cardImage(c);
+      if (c && !c.custom) {
+        const img = new Image();
+        img.src = cardImage(c);
+        img.decode?.().catch(() => {}); // decoded ahead, so the turning page doesn't stall
+      }
     }
   }, [spread, pages, props.resolve]);
 
@@ -432,11 +447,11 @@ export function BinderBook(props: Props) {
           <div className="board board-r" />
 
           <div className="sheet left" style={{ left: FRAME, top: FRAME, width: halfW, height: geo.ph }}>
-            <SheetFace index={staticL} side="left" interactive={!flip} />
+            <SheetFace index={staticL} side="left" interactive />
             <span className="cast-clip"><span className="cast" ref={castL} /></span>
           </div>
           <div className="sheet right" style={{ left: FRAME + halfW, top: FRAME, width: halfW, height: geo.ph }}>
-            <SheetFace index={staticR} side="right" interactive={!flip} />
+            <SheetFace index={staticR} side="right" interactive />
             <span className="cast-clip"><span className="cast" ref={castR} /></span>
           </div>
 
