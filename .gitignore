@@ -3,3 +3,5 @@ dist/
 dist-single/
 folio.html
 .figma/entity_refs.json
+test-results/
+playwright-report/

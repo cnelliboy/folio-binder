@@ -83,6 +83,7 @@ export const asInfo = (e: PriceEntry): PriceInfo | undefined => (e && typeof e =
 export function getPrice(id: string): PriceEntry {
   return store.get(id);
 }
+export const getApiStatus = (): ApiStatus => status;
 export function useApiStatus(): ApiStatus {
   usePriceVersion();
   return status;
@@ -96,8 +97,12 @@ function loadCache() {
     const obj = JSON.parse(raw) as Record<string, PriceInfo | { none: number }>;
     const now = Date.now();
     for (const [id, v] of Object.entries(obj)) {
+      if (!v || typeof v !== "object") continue; // one damaged entry shouldn't cost the whole cache
       if ("none" in v) {
-        if (now - v.none < TTL) store.set(id, "none");
+        if (now - v.none < TTL) {
+          store.set(id, "none");
+          noneAt.set(id, v.none); // keep the original time so the answer still expires
+        }
       } else if (now - v.fetchedAt < TTL) store.set(id, v);
     }
   } catch {
@@ -147,7 +152,9 @@ export function retryOffline() {
   emit();
 }
 export function clearPriceCache() {
+  clearTimeout(saveTimer); // a save already scheduled would write the cleared prices back
   store.clear();
+  noneAt.clear();
   try {
     localStorage.removeItem(CACHE_KEY);
   } catch {
@@ -192,7 +199,7 @@ function detailsFromTcgdex(d: any): CardDetails | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-function fromPokemonTcg(d: any): PriceInfo {
+export function fromPokemonTcg(d: any): PriceInfo {
   const info: PriceInfo = { id: d.id, source: "pokemontcg.io", fetchedAt: Date.now(), details: detailsFromPokemonTcg(d) };
   if (d.tcgplayer?.prices) {
     const variants: Record<string, VariantPrice> = {};
@@ -236,7 +243,7 @@ const TCGDEX_VARIANTS: Record<string, string> = {
   unlimitedholo: "unlimitedHolofoil",
   unlimitedholofoil: "unlimitedHolofoil",
 };
-function fromTcgdex(id: string, d: any): PriceInfo | null {
+export function fromTcgdex(id: string, d: any): PriceInfo | null {
   const p = d?.pricing;
   if (!p) return null;
   const info: PriceInfo = { id, source: "TCGdex", fetchedAt: Date.now(), details: detailsFromTcgdex(d) };
@@ -277,6 +284,8 @@ function fromTcgdex(id: string, d: any): PriceInfo | null {
 // ---------- fetching ----------
 const cardsById = new Map<string, Card>();
 const pending = new Set<string>();
+/** ids being fetched right now (a forced refresh keeps showing the old price meanwhile) */
+const fetching = new Set<string>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let primaryDownUntil = 0;
 let inflight = 0;
@@ -293,8 +302,7 @@ export function requestPrices(cards: Card[], opts: { urgent?: boolean; force?: b
     if (c.custom) continue;
     const cur = store.get(c.id);
     if (!opts.force && cur !== undefined) continue;
-    if (cur === "offline" && !opts.force) continue;
-    if (cur === "loading") continue;
+    if (cur === "loading" || fetching.has(c.id)) continue;
     cardsById.set(c.id, c);
     if (!pending.has(c.id)) {
       pending.add(c.id);
@@ -309,7 +317,10 @@ export function requestPrices(cards: Card[], opts: { urgent?: boolean; force?: b
 async function flush() {
   const ids = [...pending];
   pending.clear();
-  for (const id of ids) store.set(id, "loading");
+  for (const id of ids) {
+    fetching.add(id);
+    if (!asInfo(store.get(id))) store.set(id, "loading");
+  }
   emit();
   for (let i = 0; i < ids.length; i += 60) void fetchBatch(ids.slice(i, i + 60));
 }
@@ -318,17 +329,19 @@ async function fetchBatch(ids: string[]) {
   inflight++;
   setStatus({ state: "loading" });
   let missing = ids;
+  let usedPrimary = false;
   if (getApiKey() && Date.now() > primaryDownUntil) {
     try {
       const got = await fetchPrimary(ids);
+      const priced = new Set<string>();
       for (const info of got) {
-        const has = info.tcg || info.cm;
-        if (has) store.set(info.id, info);
+        if (info.tcg || info.cm) {
+          store.set(info.id, info);
+          priced.add(info.id);
+        }
       }
-      missing = ids.filter((id) => {
-        const v = store.get(id);
-        return v === "loading" || v === undefined;
-      });
+      missing = ids.filter((id) => !priced.has(id));
+      usedPrimary = true;
       status = { state: "live", detail: "pokemontcg.io" };
       reportNet(true);
     } catch (e) {
@@ -338,8 +351,9 @@ async function fetchBatch(ids: string[]) {
     }
   }
   if (missing.length) await fetchBackup(missing);
+  for (const id of ids) fetching.delete(id);
   inflight--;
-  if (inflight === 0 && status.state === "loading") status = { state: "live", detail: "pokemontcg.io" };
+  if (inflight === 0 && status.state === "loading") status = { state: "live", detail: usedPrimary ? "pokemontcg.io" : "TCGdex" };
   saveCache();
   emit();
 }
@@ -369,8 +383,14 @@ async function fetchBackup(ids: string[]) {
   const queue = [...ids];
   const worker = async () => {
     for (let id = queue.shift(); id; id = queue.shift()) {
+      // a card that already has a price keeps it when a refresh fails
+      const fail = (offline: boolean) => {
+        if (asInfo(store.get(id))) return;
+        if (offline) store.set(id, "offline");
+        else store.delete(id); // a hiccup: allow a retry later
+      };
       if (unreachable) {
-        store.set(id, "offline");
+        fail(true);
         continue;
       }
       const card = cardsById.get(id);
@@ -398,8 +418,8 @@ async function fetchBackup(ids: string[]) {
           // no connection at all: stop here instead of hammering, until the person retries
           unreachable = true;
           reportNet(false);
-          store.set(id, "offline");
-        } else store.delete(id); // a hiccup: allow a retry later
+          fail(true);
+        } else fail(false);
       }
     }
   };

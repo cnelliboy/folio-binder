@@ -33,6 +33,19 @@ npm run build:single # one-file app in dist-single/folio.html
 npm run data         # pull the newest sets and rebuild the database
 ```
 
+## Tests
+
+```bash
+npm test             # unit + component tests (Vitest, jsdom), ~2 s
+npm run test:e2e     # the real app in Chromium (Playwright); card services are mocked
+npm run typecheck    # app and tests
+```
+
+Unit tests sit next to the code they cover (`src/lib/*.test.ts`, `src/components/*.test.tsx`).
+`src/test/tinyDb.ts` is a hand-made miniature card database for fast, exact tests; a few tests
+also run against the real `public/data/cards.json`. The browser tests in `e2e/` answer every
+price lookup with $10 and every picture with a blank PNG, so they never touch the internet.
+
 ## What's inside
 
 | Feature | Where |

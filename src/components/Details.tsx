@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import { formatDate, setLogo, type Card, type Db } from "../lib/db";
 import { asInfo, defaultVariant, fmtEur, fmtUsd, requestPrices, usePrice, variantLabel } from "../lib/prices";
 import { CardImage } from "./CardImage";
-import { useDetails, shortDate } from "./HoverCard";
+import { shortDate } from "../lib/format";
+import { useDetails } from "./HoverCard";
 import { Icon, TypeIcon } from "./Icon";
 
 type Props = {

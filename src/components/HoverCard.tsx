@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatDate, loadDetails, setSymbol, type Card, type CardDetails } from "../lib/db";
+import { shortDate } from "../lib/format";
 import { useHover } from "../lib/hover";
 import { asInfo, defaultVariant, fmtEur, fmtUsd, usePrice, variantLabel, type PriceInfo } from "../lib/prices";
 import { CardImage } from "./CardImage";
@@ -237,10 +238,4 @@ function PriceBlock({ card, price, info, variant }: { card: Card; price: ReturnT
       </div>
     </div>
   );
-}
-
-export function shortDate(s: string) {
-  const d = new Date(s.replace(/\//g, "-"));
-  if (isNaN(d.getTime())) return s;
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }

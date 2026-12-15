@@ -20,7 +20,7 @@ export type Binder = {
   updated: number;
 };
 
-type State = {
+export type State = {
   binders: Binder[];
   activeId: string;
   past: Slot[][][];
@@ -29,6 +29,7 @@ type State = {
 
 const KEY = "folio.binders.v2";
 const LOOK_KEY = "folio.look.v3";
+const BACKUP_KEY = "folio.binders.backup";
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const blankPages = (size: number, count = 2): Slot[][] =>
   Array.from({ length: count }, () => Array<Slot>(size).fill(null));
@@ -79,32 +80,99 @@ export function newBinder(n: number): Binder {
   };
 }
 
-function load(): State {
+const SIZES = [4, 9, 12] as const;
+const STYLES: PageStyle[] = ["sage", "black", "clear"];
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
+const finite = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+const isDataImage = (v: unknown): v is string => typeof v === "string" && /^data:image\/[a-z+.-]+;base64,/i.test(v);
+
+function toSlot(v: unknown): Slot {
+  if (typeof v === "string") return v ? { id: v } : null;
+  if (isObj(v) && typeof v.id === "string" && v.id) return s(v.id, typeof v.v === "string" ? v.v : undefined);
+  return null;
+}
+
+/**
+ * Turn untrusted binder data (an imported file, or an older save) into a binder the app can
+ * always render. Fields of the wrong type fall back to `base`; pages are fitted to the pocket size.
+ * Returns null when there are no pages at all, since then it isn't a binder.
+ */
+export function sanitizeBinder(raw: unknown, base: Binder): Binder | null {
+  if (!isObj(raw) || !Array.isArray(raw.pages)) return null;
+  const size = SIZES.includes(raw.size as 4) ? (raw.size as Binder["size"]) : 9;
+  const pages = raw.pages.map((p) => Array.from({ length: size }, (_, i) => (Array.isArray(p) ? toSlot(p[i]) : null)));
+  while (pages.length < 2 || pages.length % 2) pages.push(Array<Slot>(size).fill(null));
+  const customCards = Array.isArray(raw.customCards)
+    ? raw.customCards.filter(
+        (c): c is CustomCard => isObj(c) && typeof c.id === "string" && typeof c.name === "string" && isDataImage(c.image),
+      ).map(({ id, name, image }) => ({ id, name, image }))
+    : [];
+  const out: Binder = {
+    id: str(raw.id, base.id) || base.id,
+    title: str(raw.title, base.title),
+    description: str(raw.description, base.description),
+    color: typeof raw.color === "string" && /^#[0-9a-f]{3,8}$/i.test(raw.color) ? raw.color : base.color,
+    theme: finite(raw.theme, base.theme),
+    pageStyle: STYLES.includes(raw.pageStyle as PageStyle) ? (raw.pageStyle as PageStyle) : base.pageStyle,
+    size,
+    pages,
+    customCards,
+    created: finite(raw.created, base.created),
+    updated: finite(raw.updated, base.updated),
+  };
+  const owner = typeof raw.owner === "string" ? raw.owner : base.owner;
+  if (owner !== undefined) out.owner = owner;
+  if (isDataImage(raw.coverArt)) out.coverArt = raw.coverArt;
+  return out;
+}
+
+/** A safe download name for a binder export. */
+export function binderFileName(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${slug || "my-binder"}.folio.json`;
+}
+
+export function load(): State {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(KEY);
+    raw = localStorage.getItem(KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as { binders: Binder[]; activeId: string };
-      if (parsed.binders?.length) {
-        // the old green sample binder moves to the new black look once
-        const restyle = !localStorage.getItem(LOOK_KEY);
-        const binders = parsed.binders.map((b) => {
-          const out = { ...sampleBinder(), ...b, customCards: b.customCards ?? [] };
-          if (restyle && b.color === "#294d43" && b.pageStyle === "sage") Object.assign(out, { color: "#121214", pageStyle: "black" });
-          return out;
-        });
+      const parsed = JSON.parse(raw) as { binders?: unknown; activeId?: unknown };
+      // the old green sample binder moves to the new black look once
+      const restyle = !localStorage.getItem(LOOK_KEY);
+      const binders = (Array.isArray(parsed.binders) ? parsed.binders : []).flatMap((b) => {
+        const out = sanitizeBinder(b, newBinder(1));
+        if (!out) return [];
+        if (restyle && out.color === "#294d43" && out.pageStyle === "sage") Object.assign(out, { color: "#121214", pageStyle: "black" });
+        return [out];
+      });
+      if (binders.length) {
         localStorage.setItem(LOOK_KEY, "1");
-        const activeId = binders.some((b) => b.id === parsed.activeId) ? parsed.activeId : binders[0].id;
+        const activeId = binders.find((b) => b.id === parsed.activeId)?.id ?? binders[0].id;
         return { binders, activeId, past: [], future: [] };
       }
     }
   } catch {
     /* fall through to the sample */
   }
+  // The sample binder is saved over this moments from now, so keep what couldn't be read
+  // somewhere it can still be recovered from (folio.binders.backup in this browser's storage).
+  if (raw) {
+    try {
+      localStorage.setItem(BACKUP_KEY, raw);
+    } catch {
+      /* storage full or blocked */
+    }
+  }
   const b = sampleBinder();
   return { binders: [b], activeId: b.id, past: [], future: [] };
 }
 
-type Action =
+export type Action =
   | { type: "pages"; pages: Slot[][]; record?: boolean }
   | { type: "patch"; patch: Partial<Binder> }
   | { type: "undo" }
@@ -113,7 +181,7 @@ type Action =
   | { type: "add"; binder: Binder }
   | { type: "remove"; id: string };
 
-function reducer(st: State, a: Action): State {
+export function reducer(st: State, a: Action): State {
   const active = st.binders.find((b) => b.id === st.activeId)!;
   const replace = (b: Binder) => st.binders.map((x) => (x.id === b.id ? b : x));
   switch (a.type) {
@@ -136,7 +204,7 @@ function reducer(st: State, a: Action): State {
       if (!prev) return st;
       return {
         ...st,
-        binders: replace({ ...active, pages: prev }),
+        binders: replace({ ...active, pages: prev, updated: Date.now() }),
         past: st.past.slice(0, -1),
         future: [active.pages, ...st.future],
       };
@@ -144,7 +212,7 @@ function reducer(st: State, a: Action): State {
     case "redo": {
       const nxt = st.future[0];
       if (!nxt) return st;
-      return { ...st, binders: replace({ ...active, pages: nxt }), past: [...st.past, active.pages], future: st.future.slice(1) };
+      return { ...st, binders: replace({ ...active, pages: nxt, updated: Date.now() }), past: [...st.past, active.pages], future: st.future.slice(1) };
     }
     case "select":
       return { ...st, activeId: a.id, past: [], future: [] };
@@ -156,7 +224,9 @@ function reducer(st: State, a: Action): State {
         const b = newBinder(1);
         return { binders: [b], activeId: b.id, past: [], future: [] };
       }
-      return { ...st, binders: rest, activeId: st.activeId === a.id ? rest[0].id : st.activeId, past: [], future: [] };
+      // closing a different binder leaves the open one's undo history alone
+      if (st.activeId !== a.id) return { ...st, binders: rest };
+      return { ...st, binders: rest, activeId: rest[0].id, past: [], future: [] };
     }
   }
 }
