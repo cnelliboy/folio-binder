@@ -12,6 +12,8 @@ export type Binder = {
   color: string;
   theme: number;
   coverArt?: string;
+  /** strap and stitching color on the cover; unset means a darker shade of `color` */
+  accent?: string;
   pageStyle: PageStyle;
   size: 4 | 9 | 12;
   pages: Slot[][];
@@ -52,7 +54,7 @@ export function sampleBinder(): Binder {
     title: "Into the green",
     description: "A little collection of my favorite full arts.",
     owner: "Chase Nelson",
-    color: "#121214",
+    color: "#161618",
     theme: 0,
     pageStyle: "black",
     size: 9,
@@ -64,7 +66,7 @@ export function sampleBinder(): Binder {
 }
 
 export function newBinder(n: number): Binder {
-  const colors = ["#2b2140", "#1c2336", "#1f2c25", "#3b1c24", "#121214"];
+  const colors = ["#161618", "#1d2944", "#b3242c", "#21402f", "#3a3b3e"];
   return {
     id: uid(),
     title: `Binder ${n}`,
@@ -124,6 +126,7 @@ export function sanitizeBinder(raw: unknown, base: Binder): Binder | null {
   const owner = typeof raw.owner === "string" ? raw.owner : base.owner;
   if (owner !== undefined) out.owner = owner;
   if (isDataImage(raw.coverArt)) out.coverArt = raw.coverArt;
+  if (typeof raw.accent === "string" && /^#[0-9a-f]{3,8}$/i.test(raw.accent)) out.accent = raw.accent;
   return out;
 }
 

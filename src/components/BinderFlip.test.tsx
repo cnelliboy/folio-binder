@@ -80,3 +80,18 @@ describe("turning pages", () => {
     expect(sounds.flips).toBeLessThanOrEqual(2);
   }, 20000);
 });
+
+describe("turn shadows", () => {
+  it("only move and fade (transform, opacity), never change size or position", async () => {
+    await openApp();
+    const casts = Array.from(document.querySelectorAll<HTMLElement>(".cast"));
+    expect(casts).toHaveLength(2);
+    screen.getByRole("button", { name: "Next pages" }).click();
+    await waitFor(() => expect(casts.some((c) => c.style.transform)).toBe(true));
+    for (const c of casts) {
+      expect(c.style.left).toBe("");
+      expect(c.style.right).toBe("");
+      expect(c.style.width).toBe("");
+    }
+  });
+});

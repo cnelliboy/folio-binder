@@ -226,6 +226,12 @@ describe("sanitizeBinder", () => {
     expect(sanitizeBinder({ pages: [[]], color: "#abcdef" }, base())!.color).toBe("#abcdef");
     expect(sanitizeBinder({ pages: [[]], color: "red;background:url(x)" }, base())!.color).toBe(base().color);
   });
+
+  it("keeps a hex strap color and drops anything else", () => {
+    expect(sanitizeBinder({ pages: [[]], accent: "#e4c23f" }, base())!.accent).toBe("#e4c23f");
+    expect(sanitizeBinder({ pages: [[]], accent: "url(x)" }, base())!.accent).toBeUndefined();
+    expect("accent" in sanitizeBinder({ pages: [[]] }, base())!).toBe(false);
+  });
 });
 
 describe("load", () => {

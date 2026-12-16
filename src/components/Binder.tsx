@@ -62,7 +62,8 @@ const GAP_X = 0.075;
 const GAP_Y = 0.09;
 const PAD = { top: 0.2, bottom: 0.36, outer: 0.27, spine: 0.32 };
 const FRAME = 14; // binder board visible around the pages (px)
-const SPINE = 30; // gap between pages for the ring mechanism (px)
+const SPINE = 30;
+const CAST_W = 114; // widest a page-turn shadow gets (px); narrower is a scaleX of this // gap between pages for the ring mechanism (px)
 
 export function gridFor(size: number) {
   return size === 4 ? { cols: 2, rows: 2 } : size === 12 ? { cols: 4, rows: 3 } : { cols: 3, rows: 3 };
@@ -150,20 +151,16 @@ export function BinderBook(props: Props) {
         const shades = leaf.querySelectorAll<HTMLElement>(".shade");
         if (shades[0]) shades[0].style.opacity = (Math.max(0, -Math.cos(a)) * 0.35 + lift * 0.18).toFixed(3);
         if (shades[1]) shades[1].style.opacity = (Math.max(0, Math.cos(a)) * 0.35 + lift * 0.18).toFixed(3);
-        leaf.querySelectorAll<HTMLElement>(".gloss").forEach((g) => {
-          g.style.opacity = lift.toFixed(3);
-          g.style.transform = `translateX(${(t * 260 - 110).toFixed(1)}%)`;
-        });
       }
-      const w = `${(24 + lift * 90).toFixed(0)}px`;
+      // Shadows only move and stretch (transform) and fade (opacity): the GPU does that
+      // without redrawing the cards underneath, which matters most while recording.
+      const stretch = ((24 + lift * 90) / CAST_W).toFixed(3);
       if (castR.current) {
-        castR.current.style.left = `${(Math.max(0, edge) - SPINE / 2).toFixed(1)}px`;
-        castR.current.style.width = w;
+        castR.current.style.transform = `translateX(${(Math.max(0, edge) - SPINE / 2).toFixed(1)}px) scaleX(${stretch})`;
         castR.current.style.opacity = edge > 0 ? (lift * 0.9).toFixed(3) : "0";
       }
       if (castL.current) {
-        castL.current.style.right = `${(Math.max(0, -edge) - SPINE / 2).toFixed(1)}px`;
-        castL.current.style.width = w;
+        castL.current.style.transform = `translateX(${(SPINE / 2 - Math.max(0, -edge)).toFixed(1)}px) scaleX(${stretch})`;
         castL.current.style.opacity = edge < 0 ? (lift * 0.9).toFixed(3) : "0";
       }
     },
@@ -460,16 +457,10 @@ export function BinderBook(props: Props) {
               <div className="face front">
                 <SheetFace index={front} side="right" interactive={false} />
                 <span className="shade" />
-                <span className="gloss-clip">
-                  <span className="gloss" />
-                </span>
               </div>
               <div className="face back">
                 <SheetFace index={back} side="left" interactive={false} />
                 <span className="shade" />
-                <span className="gloss-clip">
-                  <span className="gloss" />
-                </span>
               </div>
             </div>
           )}

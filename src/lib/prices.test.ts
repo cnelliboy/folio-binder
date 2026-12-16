@@ -387,3 +387,98 @@ describe("valueOf", () => {
     expect(prices.valueOf(makeCard())).toEqual({});
   });
 });
+
+describe("price snapshot shipped with the app", () => {
+  const SNAP = {
+    updated: "2026-12-16",
+    source: "TCGdex",
+    cards: {
+      "base1-4": [{ holofoil: 400, normal: 90 }, 350],
+      "base1-58": [0, 2.5],
+      "sv3pt5-6": [{ normal: 1.25 }],
+    },
+  };
+  const serveSnapshot = (apis: (url: string) => Response | Promise<Response>) =>
+    vi.fn(async (url: string) => (String(url).endsWith("data/prices.json") ? jsonResponse(SNAP) : apis(String(url))));
+
+  it("prices cards from the snapshot when the price services are blocked", async () => {
+    vi.stubGlobal("fetch", serveSnapshot(() => Promise.reject(new TypeError("Failed to fetch"))));
+    const { db, prices } = await fresh();
+    await prices.loadPriceSnapshot();
+    const zard = db.byId.get("base1-4")!;
+    prices.requestPrices([zard], { urgent: true });
+    await vi.waitFor(() => expect(prices.getApiStatus().state).toBe("offline"));
+    expect(prices.valueOf(zard)).toMatchObject({ usd: 400, variant: "holofoil" });
+    expect(prices.valueOf(zard, "normal").usd).toBe(90);
+    expect(prices.asInfo(prices.getPrice("base1-4"))?.source).toBe("snapshot");
+  });
+
+  it("gives euros for cards that only have a Cardmarket price", async () => {
+    vi.stubGlobal("fetch", serveSnapshot(() => new Response("", { status: 404 })));
+    const { db, prices } = await fresh();
+    await prices.loadPriceSnapshot();
+    expect(prices.valueOf(db.byId.get("base1-58")!)).toMatchObject({ usd: undefined, eur: 2.5 });
+  });
+
+  it("dates snapshot prices by the day the snapshot was made", async () => {
+    vi.stubGlobal("fetch", serveSnapshot(() => new Response("", { status: 404 })));
+    const { prices } = await fresh();
+    await prices.loadPriceSnapshot();
+    expect(prices.snapshotDate()).toBe("2026-12-16");
+    expect(prices.asInfo(prices.getPrice("sv3pt5-6"))?.fetchedAt).toBe(Date.parse("2026-12-16"));
+  });
+
+  it("prefers a live price when one arrives", async () => {
+    vi.stubGlobal("fetch", serveSnapshot(() => jsonResponse(tcgdexCard())));
+    const { db, prices } = await fresh();
+    await prices.loadPriceSnapshot();
+    const zard = db.byId.get("base1-4")!;
+    prices.requestPrices([zard], { urgent: true });
+    await vi.waitFor(() => expect(prices.asInfo(prices.getPrice("base1-4"))?.source).toBe("TCGdex"));
+    expect(prices.valueOf(zard).usd).toBe(420.5);
+  });
+
+  it("shows the snapshot price while the live one loads", async () => {
+    vi.stubGlobal("fetch", serveSnapshot(() => new Promise<Response>(() => {})));
+    const { db, prices } = await fresh();
+    await prices.loadPriceSnapshot();
+    prices.requestPrices([db.byId.get("base1-4")!], { urgent: true });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(prices.valueOf(db.byId.get("base1-4")!).usd).toBe(400);
+  });
+
+  it("uses the snapshot packed into the one-file build", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const el = document.createElement("script");
+    el.id = "folio-prices";
+    el.type = "application/json";
+    el.textContent = JSON.stringify(SNAP);
+    document.head.appendChild(el);
+    try {
+      const { db, prices } = await fresh();
+      await prices.loadPriceSnapshot();
+      expect(prices.valueOf(db.byId.get("base1-4")!).usd).toBe(400);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      el.remove();
+    }
+  });
+
+  it("carries on without a snapshot when the file is missing or broken", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 200 })));
+    const { db, prices } = await fresh();
+    await expect(prices.loadPriceSnapshot()).resolves.toBeUndefined();
+    expect(prices.snapshotDate()).toBeNull();
+    expect(prices.valueOf(db.byId.get("base1-4")!)).toEqual({});
+  });
+
+  it("tells listeners when the snapshot arrives so totals redraw", async () => {
+    vi.stubGlobal("fetch", serveSnapshot(() => new Response("", { status: 404 })));
+    const { prices } = await fresh();
+    const seen = vi.fn();
+    prices.subscribe(seen);
+    await prices.loadPriceSnapshot();
+    await vi.waitFor(() => expect(seen).toHaveBeenCalled());
+  });
+});

@@ -38,7 +38,7 @@ export async function recordTab(stage: HTMLElement, script: () => Promise<void>)
   const sound = soundStream();
   const stream = new MediaStream([track, ...(sound?.getAudioTracks() ?? [])]);
   const type = pickType();
-  const rec = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 8_000_000 } : undefined);
+  const rec = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 5_000_000 } : undefined);
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   const done = new Promise<void>((r) => (rec.onstop = () => r()));

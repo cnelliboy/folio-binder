@@ -13,4 +13,6 @@ rm -rf public/data/details && mkdir -p public/data/details
 python3 -I scripts/build_db.py "$TMP/ptcg" public/data
 python3 -I scripts/build_tcgdex_map.py "$TMP/tcgdex" "$TMP/tree.txt" public/data/cards.json public/data/tcgdex-map.json
 rm -rf "$TMP"
+echo "Taking a price snapshot (about 3 minutes)…"
+node scripts/refresh-prices.mjs
 echo "Done. Run npm run build (or npm run build:single) to ship it."

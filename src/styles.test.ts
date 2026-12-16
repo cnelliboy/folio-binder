@@ -25,3 +25,29 @@ describe("styles for page turning", () => {
     expect(css).not.toMatch(/\.book\.flipping \.pocket-btn/);
   });
 });
+
+describe("styles that keep page turns smooth (and flip videos from stuttering)", () => {
+  it("animates turn shadows on the GPU instead of resizing them", () => {
+    const cast = rule(".cast");
+    expect(cast).toMatch(/will-change:\s*transform,\s*opacity/);
+    expect(css).toMatch(/\n\.face \.shade \{[^}]*will-change:\s*opacity/);
+  });
+
+  it("has no sweeping gloss inside the turning page, which repainted every card each frame", () => {
+    expect(css).not.toMatch(/\.gloss\b/);
+  });
+
+  it("uses no blur filters behind price tags", () => {
+    expect(css).not.toMatch(/backdrop-filter/);
+  });
+});
+
+describe("plain look", () => {
+  it("has no lavender or violet left in it", () => {
+    expect(css).not.toMatch(/#b7a4f0|#8b5cf6|#6366f1|#7c3aed/i);
+  });
+
+  it("is light by default", () => {
+    expect(css).toMatch(/color-scheme:\s*light/);
+  });
+});

@@ -9,7 +9,8 @@ import { reportNet } from "./net";
 export type VariantPrice = { low?: number; mid?: number; high?: number; market?: number; directLow?: number };
 export type PriceInfo = {
   id: string;
-  source: "pokemontcg.io" | "TCGdex";
+  /** "snapshot": the price file shipped with folio, used until (or instead of) a live price */
+  source: "pokemontcg.io" | "TCGdex" | "snapshot";
   fetchedAt: number;
   tcg?: { url?: string; updated?: string; variants: Record<string, VariantPrice> };
   cm?: {
@@ -77,11 +78,47 @@ export function usePriceVersion() {
 }
 export function usePrice(id: string | undefined): PriceEntry {
   usePriceVersion();
-  return id ? store.get(id) : undefined;
+  return id ? getPrice(id) : undefined;
 }
 export const asInfo = (e: PriceEntry): PriceInfo | undefined => (e && typeof e === "object" ? e : undefined);
+/** The live price when there is one, otherwise the shipped snapshot, otherwise the lookup state. */
 export function getPrice(id: string): PriceEntry {
-  return store.get(id);
+  const live = store.get(id);
+  if (asInfo(live)) return live;
+  return snapshot.get(id) ?? live;
+}
+
+// ---------- snapshot ----------
+// public/data/prices.json (scripts/refresh-prices.mjs) comes from folio's own site, so it loads
+// even where a network or blocker stops the price services. Live prices replace it card by card.
+type SnapshotFile = { updated: string; cards: Record<string, [Record<string, number> | 0, number?]> };
+const snapshot = new Map<string, PriceInfo>();
+let snapshotDay: string | null = null;
+export const snapshotDate = () => snapshotDay;
+
+export async function loadPriceSnapshot(): Promise<void> {
+  try {
+    const inline = typeof document !== "undefined" ? document.getElementById("folio-prices")?.textContent : null;
+    let file: SnapshotFile;
+    if (inline) file = JSON.parse(inline);
+    else {
+      const res = await fetch(`${import.meta.env.BASE_URL}data/prices.json`);
+      if (!res.ok) return;
+      file = await res.json();
+    }
+    if (!file?.cards || typeof file.updated !== "string") return;
+    const fetchedAt = Date.parse(file.updated);
+    for (const [id, [usd, eur]] of Object.entries(file.cards)) {
+      const info: PriceInfo = { id, source: "snapshot", fetchedAt };
+      if (usd) info.tcg = { updated: file.updated, variants: Object.fromEntries(Object.entries(usd).map(([k, v]) => [k, { market: v }])) };
+      if (eur) info.cm = { updated: file.updated, trend: eur };
+      snapshot.set(id, info);
+    }
+    snapshotDay = file.updated;
+    emit();
+  } catch {
+    /* no snapshot: live prices only */
+  }
 }
 export const getApiStatus = (): ApiStatus => status;
 export function useApiStatus(): ApiStatus {
@@ -448,8 +485,8 @@ export function defaultVariant(card: Card, info: PriceInfo): string | undefined 
 
 export type Valuation = { usd?: number; eur?: number; variant?: string; info?: PriceInfo };
 export function valueOf(card: Card, variant?: string): Valuation {
-  const info = store.get(card.id);
-  if (!info || info === "loading" || info === "none" || info === "offline") return {};
+  const info = asInfo(getPrice(card.id));
+  if (!info) return {};
   const v = variant && info.tcg?.variants[variant] ? variant : defaultVariant(card, info);
   const p = v ? info.tcg?.variants[v] : undefined;
   const usd = p ? (p.market ?? p.mid ?? p.low) : undefined;

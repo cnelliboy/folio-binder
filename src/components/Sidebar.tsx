@@ -4,7 +4,7 @@ import { fmtEur, fmtUsd, variantLabel } from "../lib/prices";
 import type { Binder, PageStyle } from "../lib/store";
 import type { BinderValue } from "../lib/value";
 import { CardImage } from "./CardImage";
-import { CoverArt, THEMES } from "./Cover";
+import { accentOf, COLORWAYS, CoverSwatch } from "./Cover";
 import { Icon } from "./Icon";
 
 type Props = {
@@ -24,7 +24,6 @@ type Props = {
   showCover: () => void;
 };
 
-const COLORS = ["#121214", "#2b2140", "#1c2336", "#1f2c25", "#3b1c24", "#8c7bc4", "#d8d2c4"];
 const STYLES: [PageStyle, string, string][] = [
   ["black", "Black", "Cards pop"],
   ["sage", "Soft", "Muted green"],
@@ -142,60 +141,59 @@ function DesignTab({ binder, onPatch, onSize, onCoverUpload, showCover }: Props)
         <div className="control-title">
           <h3>Cover</h3>
           <button className="text-button" onClick={showCover}>
-            View cover <Icon name="chevron" size={12} />
+            View cover
           </button>
         </div>
-        <div className="theme-options">
-          {THEMES.map((t, i) => {
-            const on = binder.theme === i && !binder.coverArt;
+        <div className="colorways" role="group" aria-label="Cover colors">
+          {COLORWAYS.map((c) => {
+            const on = binder.color === c.color && accentOf(binder) === c.accent && !binder.coverArt;
             return (
-              <button key={t} className={on ? "active" : ""} aria-pressed={on} onClick={() => onPatch({ theme: i, coverArt: undefined })}>
-                <span className="theme-swatch">
-                  <CoverArt theme={i} color={binder.color} />
-                  {on && <Icon name="check" size={13} />}
-                </span>
-                {t}
+              <button
+                key={c.name}
+                className={on ? "active" : ""}
+                aria-pressed={on}
+                title={c.name}
+                onClick={() => onPatch({ color: c.color, accent: c.accent, coverArt: undefined })}
+              >
+                <CoverSwatch color={c.color} accent={c.accent} />
+                <span>{c.name}</span>
               </button>
             );
           })}
         </div>
-        <input
-          type="file"
-          accept="image/*"
-          hidden
-          ref={fileRef}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) onCoverUpload(f);
-          }}
-        />
-        <button className="upload-button" onClick={() => fileRef.current?.click()}>
-          <Icon name="upload" size={15} />
-          {binder.coverArt ? "Replace your artwork" : "Upload your own art"}
-        </button>
-      </section>
-      <section className="control-section">
-        <div className="control-title">
-          <h3>Color</h3>
-        </div>
-        <div className="color-options">
-          {COLORS.map((c) => (
-            <button
-              key={c}
-              style={{ background: c }}
-              className={binder.color === c ? "active" : ""}
-              aria-label={`Binder color ${c}`}
-              aria-pressed={binder.color === c}
-              onClick={() => onPatch({ color: c })}
-            >
-              {binder.color === c && <Icon name="check" size={14} />}
-            </button>
-          ))}
-          <label className="custom-color" title="Choose any color">
-            <Icon name="plus" size={15} />
-            <input type="color" aria-label="Custom binder color" value={binder.color} onChange={(e) => onPatch({ color: e.target.value })} />
+        <div className="color-pickers">
+          <label>
+            <input type="color" aria-label="Cover color" value={binder.color} onChange={(e) => onPatch({ color: e.target.value })} />
+            Cover
           </label>
+          <label>
+            <input
+              type="color"
+              aria-label="Strap color"
+              value={/^#[0-9a-f]{6}$/i.test(accentOf(binder)) ? accentOf(binder) : "#000000"}
+              onChange={(e) => onPatch({ accent: e.target.value })}
+            />
+            Strap
+          </label>
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            ref={fileRef}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) onCoverUpload(f);
+            }}
+          />
+          <button className="text-button" onClick={() => fileRef.current?.click()}>
+            {binder.coverArt ? "Replace photo" : "Use a photo"}
+          </button>
+          {binder.coverArt && (
+            <button className="text-button" onClick={() => onPatch({ coverArt: undefined })}>
+              Remove photo
+            </button>
+          )}
         </div>
       </section>
       <section className="control-section">

@@ -7,11 +7,22 @@ import { HoverCard } from "./components/HoverCard";
 import { Icon } from "./components/Icon";
 import { Library } from "./components/Library";
 import { Sidebar } from "./components/Sidebar";
-import { emptyQuery, loadDb, type Card, type CardSet, type Db, type Query } from "./lib/db";
+import { emptyQuery, formatDate, loadDb, type Card, type CardSet, type Db, type Query } from "./lib/db";
 import { unhoverCard } from "./lib/hover";
 import { retryNetwork, useNetBlocked } from "./lib/net";
 import { popularCards } from "./lib/popular";
-import { clearPriceCache, fmtUsd, getApiKey, requestPrices, retryOffline, setApiKey, useApiStatus, usePriceVersion } from "./lib/prices";
+import {
+  clearPriceCache,
+  fmtUsd,
+  getApiKey,
+  loadPriceSnapshot,
+  requestPrices,
+  retryOffline,
+  setApiKey,
+  snapshotDate,
+  useApiStatus,
+  usePriceVersion,
+} from "./lib/prices";
 import { isMuted, playPull, playSlide, setMuted } from "./lib/sound";
 import { addCards, swapOrPlace } from "./lib/layout";
 import { binderFileName, blankPages, newBinder, reflow, sanitizeBinder, shrinkImage, uid, useBinders, type Binder } from "./lib/store";
@@ -31,6 +42,7 @@ export default function App() {
   const [loadErr, setLoadErr] = useState("");
   const [loaded, setLoaded] = useState(0);
   useEffect(() => {
+    void loadPriceSnapshot();
     loadDb(setLoaded)
       .then(setDb)
       .catch((e) => setLoadErr((e as Error).message));
@@ -340,16 +352,19 @@ function Studio({ db }: { db: Db }) {
 
   const selectedCard = selected ? resolve(selected) : undefined;
   const movingCard = moving ? resolve(binder.pages[moving.page]?.[moving.slot]?.id ?? "") : undefined;
+  const snapDay = snapshotDate();
   const statusLabel =
-    netBlocked
-      ? "Offline"
-      : api.state === "live" || api.state === "idle"
+    api.state === "live" || api.state === "idle"
       ? "Live prices"
       : api.state === "loading"
         ? "Updating prices"
         : api.state === "backup"
           ? "Backup prices"
-          : "Prices offline";
+          : snapDay
+            ? `Prices from ${formatDate(snapDay)}`
+            : netBlocked
+              ? "Offline"
+              : "Prices offline";
 
   return (
     <div className={`app ${preview ? "preview-mode" : ""} ${recording ? "recording" : ""}`} style={{ "--binder-color": binder.color } as CSSProperties}>
@@ -496,7 +511,9 @@ function Studio({ db }: { db: Db }) {
               <strong className="hero-value">{value.cards > 0 && value.priced === 0 ? "$ —" : fmtUsd(value.total)}</strong>
               <span className="hero-sub">
                 {value.cards} card{value.cards === 1 ? "" : "s"} · {binder.pages.length} pages
-                {value.loading > 0
+                {snapDay && (api.state === "offline" || netBlocked) && value.priced > 0
+                  ? ` · prices from ${formatDate(snapDay)}`
+                  : value.loading > 0
                   ? ` · ${value.loading} pricing…`
                   : value.offline > 0 && value.priced === 0
                     ? " · prices offline"
